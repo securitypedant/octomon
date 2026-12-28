@@ -1,10 +1,10 @@
 {
   "run": {
-    "octomon": "0.12.1",
-    "date": "2026-11-09",
+    "octomon": "0.12.2",
+    "date": "2026-11-16",
     "host": "Linux containers on Docker Desktop (macOS host)",
-    "commit": "92490d9",
-    "dirty": false,
+    "commit": "5e3c525",
+    "dirty": true,
     "clients": [
       {
         "name": "crowded",
@@ -39,10 +39,7 @@
             "key": "different",
             "status": "healthy",
             "exit_code": 0,
-            "causes": [
-              "destination",
-              "vpn-caveat"
-            ],
+            "causes": [],
             "checks": {
               "name": true,
               "label": true,
@@ -199,7 +196,7 @@
             "status": "problems",
             "exit_code": 1,
             "causes": [
-              "internet"
+              "gateway"
             ],
             "checks": {
               "key": true,
@@ -347,10 +344,7 @@
             "key": "first",
             "status": "healthy",
             "exit_code": 0,
-            "causes": [
-              "destination",
-              "vpn-caveat"
-            ],
+            "causes": [],
             "checks": {
               "name": true,
               "label": true,

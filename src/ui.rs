@@ -6341,6 +6341,13 @@ fn signal_graph(f: &mut Frame, s: &AppState, area: Rect) {
     // a dead link rather than a missing measurement, so the series is dropped.
     let tx_max = tx.iter().copied().fold(0.0_f64, f64::max);
     let has_tx = tx_max > 0.0;
+    // The receive rate is a second series where the platform reports one
+    // (Windows). Both directions share one scale, so a gap between them, the
+    // asymmetry a Wi-Fi engineer looks for, shows as a gap on the chart.
+    let rx = tail(&sig.rx_hist);
+    let rx_max = rx.iter().copied().fold(0.0_f64, f64::max);
+    let has_rx = has_tx && rx_max > 0.0;
+    let rate_max = tx_max.max(rx_max).max(1.0);
     // Each figure is drawn in its own series' colour, so naming the colour in
     // the text ("(cyan)") is redundant — and wrong if the palette ever changes.
     let mut title = vec![
@@ -6359,12 +6366,23 @@ fn signal_graph(f: &mut Frame, s: &AppState, area: Rect) {
     } else {
         title.push(Span::raw(" "));
     }
+    if let Some(rx_now) = sig.rx_rate_mbps.filter(|_| has_rx) {
+        // Green, as the download direction is everywhere else in the UI.
+        title.push(Span::styled("· rx ", Style::new().fg(theme::dim())));
+        title.push(Span::styled(
+            format!("{rx_now:.0} Mb/s "),
+            Style::new().fg(Color::Green).bold(),
+        ));
+    }
 
     let sig_pts: Vec<(f64, f64)> = (0..len)
         .map(|i| (i as f64, ((rssi[i] + 100.0) / 70.0).clamp(0.0, 1.0)))
         .collect();
     let tx_pts: Vec<(f64, f64)> = (0..len)
-        .map(|i| (i as f64, (tx[i] / tx_max.max(1.0)).clamp(0.0, 1.0)))
+        .map(|i| (i as f64, (tx[i] / rate_max).clamp(0.0, 1.0)))
+        .collect();
+    let rx_pts: Vec<(f64, f64)> = (0..len.min(rx.len()))
+        .map(|i| (i as f64, (rx[i] / rate_max).clamp(0.0, 1.0)))
         .collect();
     let xmax = (len - 1).max(1) as f64;
 
@@ -6382,6 +6400,15 @@ fn signal_graph(f: &mut Frame, s: &AppState, area: Rect) {
                 .graph_type(GraphType::Line)
                 .style(Style::new().fg(theme::accent()))
                 .data(&tx_pts),
+        );
+    }
+    if has_rx {
+        datasets.push(
+            Dataset::default()
+                .marker(s.graph_marker)
+                .graph_type(GraphType::Line)
+                .style(Style::new().fg(Color::Green))
+                .data(&rx_pts),
         );
     }
     let chart = Chart::new(datasets)
@@ -8960,6 +8987,33 @@ mod tests {
         assert!(out.contains("192.168.1.4 (410ms)"));
         assert!(out.contains("1.1.1.1 (9ms)"));
         assert!(out.contains("9.9.9.9 (timeout)"));
+    }
+
+    /// The receive rate joins the signal title only where the platform
+    /// reports one; a platform without it (macOS) must not show "rx 0".
+    #[test]
+    fn signal_title_names_the_receive_rate_only_when_reported() {
+        let mut s = state_with_medium(LinkMedium::WiFi);
+        s.signal.present = true;
+        s.signal.rssi_dbm = -41;
+        s.signal.tx_rate_mbps = 864.0;
+        for _ in 0..10 {
+            s.signal.rssi_hist.push(-41.0);
+            s.signal.tx_hist.push(864.0);
+            s.signal.rx_hist.push_slot(None);
+        }
+        let out = draw(&s, 200, 60);
+        assert!(out.contains("tx 864 Mb/s"), "{out}");
+        assert!(!out.contains("rx "), "{out}");
+
+        s.signal.rx_rate_mbps = Some(720.0);
+        for _ in 0..10 {
+            s.signal.rssi_hist.push(-41.0);
+            s.signal.tx_hist.push(864.0);
+            s.signal.rx_hist.push_slot(Some(720.0));
+        }
+        let out = draw(&s, 200, 60);
+        assert!(out.contains("rx 720 Mb/s"), "{out}");
     }
 
     #[test]

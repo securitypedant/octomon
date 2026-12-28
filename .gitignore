@@ -16,3 +16,6 @@
 # Local agent scratch (Claude Code etc.)
 /.agents/
 /skills-lock.json
+
+# Local test captures and scratch (e.g. tmp/octomon-diner): never committed.
+/tmp/

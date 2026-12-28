@@ -116,6 +116,10 @@ pub struct WifiSignal {
     /// Reporting 0 there would claim a 0 dBm floor rather than an absent one.
     pub noise_dbm: Option<i32>,
     pub tx_rate_mbps: f64,
+    /// Receive rate. `None` where the platform exposes none: CoreWLAN
+    /// publishes only `transmitRate`, and `/proc/net/wireless` carries no
+    /// bitrate at all. Windows' association attributes report both.
+    pub rx_rate_mbps: Option<f64>,
 }
 
 /// Sample the current Wi-Fi signal. `None` when not on Wi-Fi or unsupported.
@@ -350,6 +354,10 @@ mod macos {
                 rssi_dbm: rssi,
                 noise_dbm: Some(iface.noiseMeasurement() as i32),
                 tx_rate_mbps: tx,
+                // CoreWLAN has no receive-rate accessor, public or in the
+                // `wdutil info` dump; the station's rx rate is not readable
+                // on macOS without the private Apple80211 framework.
+                rx_rate_mbps: None,
             })
         }
     }
@@ -605,6 +613,7 @@ mod macos {
                 channel: ours.as_ref().map(channel_string).unwrap_or_default(),
                 rssi: format!("{rssi} dBm / {} dBm", iface.noiseMeasurement()),
                 tx_rate: format!("{tx:.0} Mbps"),
+                rx_rate: String::new(),
                 neighbours: match ours {
                     Some(ours) => without_own(scanned, &ours, rssi),
                     None => scanned.into_iter().map(|(n, _)| n).collect(),
@@ -934,8 +943,10 @@ mod linux {
             return Some(WifiSignal {
                 rssi_dbm: level as i32,
                 noise_dbm: Some(noise as i32),
-                // /proc/net/wireless has no bitrate; filled in by wifi_details.
+                // /proc/net/wireless has no bitrate in either direction; the
+                // details probe reads both from `iw` when it is installed.
                 tx_rate_mbps: 0.0,
+                rx_rate_mbps: None,
             });
         }
         None
@@ -982,22 +993,37 @@ mod linux {
     /// the scan cache unprivileged, where `iw scan` needs CAP_NET_ADMIN.
     pub async fn wifi_details() -> Option<WifiInfo> {
         let mut info = match nmcli_active().await {
-            Some(info) => info,
-            None => {
-                let iface = wireless_iface()?;
-                let out = tokio::process::Command::new("iw")
-                    .args(["dev", &iface, "link"])
-                    .output()
-                    .await
-                    .ok()?;
-                if !out.status.success() {
-                    return None;
+            Some(mut info) => {
+                // nmcli's RATE column is the network's advertised maximum, not
+                // the rate this station is using, and it has no receive side.
+                // `iw dev <if> link` reports both live bitrates when present.
+                if let Some(link) = iw_link().await {
+                    if !link.tx_rate.is_empty() {
+                        info.tx_rate = link.tx_rate;
+                    }
+                    info.rx_rate = link.rx_rate;
                 }
-                parse_iw_link(&String::from_utf8_lossy(&out.stdout))?
+                info
             }
+            None => iw_link().await?,
         };
         info.neighbours = scan_neighbours().await;
         Some(info)
+    }
+
+    /// The connected link as `iw dev <if> link` describes it. `None` without
+    /// `iw`, without a wireless interface, or when the radio is unassociated.
+    async fn iw_link() -> Option<WifiInfo> {
+        let iface = wireless_iface()?;
+        let out = tokio::process::Command::new("iw")
+            .args(["dev", &iface, "link"])
+            .output()
+            .await
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        parse_iw_link(&String::from_utf8_lossy(&out.stdout))
     }
 
     /// The connected network, from NetworkManager's view.
@@ -1070,6 +1096,8 @@ mod linux {
                 freq_mhz = v.split_whitespace().next()?.parse().ok();
             } else if let Some(v) = line.strip_prefix("signal: ") {
                 info.rssi = v.trim().to_string();
+            } else if let Some(v) = line.strip_prefix("rx bitrate: ") {
+                info.rx_rate = v.trim().to_string();
             } else if let Some(v) = line.strip_prefix("tx bitrate: ") {
                 info.tx_rate = v.trim().to_string();
                 // "540.0 MBit/s VHT-MCS 7 80MHz ..." also carries the width.
@@ -1266,10 +1294,17 @@ mod linux {
                         \tSSID: my-network\n\
                         \tfreq: 5180\n\
                         \tsignal: -42 dBm\n\
+                        \trx bitrate: 866.7 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 2\n\
                         \ttx bitrate: 540.0 MBit/s VHT-MCS 7 80MHz short GI\n";
             let info = parse_iw_link(text).expect("connected");
             assert_eq!(info.ssid, "my-network");
             assert_eq!(info.rssi, "-42 dBm");
+            // Both directions, each as iw words it; the asymmetry is the point.
+            assert_eq!(info.tx_rate, "540.0 MBit/s VHT-MCS 7 80MHz short GI");
+            assert_eq!(
+                info.rx_rate,
+                "866.7 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 2"
+            );
             // 5180MHz is channel 36, and the width comes off the bitrate line.
             assert_eq!(info.channel, "36 (5GHz, 80MHz)");
             assert_eq!(info.channel_spec().unwrap().channel, 36);

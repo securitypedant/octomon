@@ -384,8 +384,10 @@ pub fn wifi_signal() -> Option<WifiSignal> {
         rssi_dbm,
         // Windows measures no noise floor anywhere in the API.
         noise_dbm: None,
-        // ulTxRate is in Kbps.
+        // ulTxRate and ulRxRate are in Kbps. Windows is the one platform
+        // whose API reports the receive rate as well.
         tx_rate_mbps: assoc.ulTxRate as f64 / 1000.0,
+        rx_rate_mbps: Some(assoc.ulRxRate as f64 / 1000.0),
     })
 }
 
@@ -426,6 +428,7 @@ fn details_blocking() -> Option<WifiInfo> {
         channel,
         rssi: format!("{rssi} dBm"),
         tx_rate: format!("{:.0} Mbps", assoc.ulTxRate as f64 / 1000.0),
+        rx_rate: format!("{:.0} Mbps", assoc.ulRxRate as f64 / 1000.0),
         neighbours: bss
             .iter()
             .filter_map(|b| {

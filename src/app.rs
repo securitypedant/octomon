@@ -40,7 +40,7 @@ impl History {
         self.push_slot(None);
     }
 
-    fn push_slot(&mut self, v: Option<f64>) {
+    pub fn push_slot(&mut self, v: Option<f64>) {
         if self.data.len() == self.cap {
             self.data.pop_front();
         }
@@ -918,11 +918,24 @@ pub struct WifiInfo {
     pub channel: String,
     pub rssi: String,
     pub tx_rate: String,
+    /// Receive rate as the platform words it. Empty where the platform has
+    /// none: macOS exposes only the transmit rate.
+    pub rx_rate: String,
     /// Other networks visible from this radio.
     pub neighbours: Vec<Neighbour>,
 }
 
 impl WifiInfo {
+    /// The link rates for a one-line summary, "tx 864 Mbps" or
+    /// "tx 864 Mbps · rx 720 Mbps", naming only the directions reported.
+    pub fn rates(&self) -> String {
+        if self.rx_rate.is_empty() {
+            format!("tx {}", self.tx_rate)
+        } else {
+            format!("tx {} · rx {}", self.tx_rate, self.rx_rate)
+        }
+    }
+
     /// Parse the channel description macOS reports, e.g. "161 (5GHz, 80MHz)".
     pub fn channel_spec(&self) -> Option<Neighbour> {
         parse_channel(&self.channel)
@@ -1580,8 +1593,12 @@ pub struct SignalState {
     /// `None` where the platform measures no noise floor (Windows).
     pub noise_dbm: Option<i32>,
     pub tx_rate_mbps: f64,
+    /// `None` where the platform reports no receive rate (macOS, Linux).
+    pub rx_rate_mbps: Option<f64>,
     pub rssi_hist: History,
     pub tx_hist: History,
+    /// Slot-aligned with `tx_hist`; a `None` slot is an unreported sample.
+    pub rx_hist: History,
 }
 
 /// Machine vitals, framed only as a "is my box the bottleneck?" signal.

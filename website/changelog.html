@@ -365,8 +365,18 @@
       "url": "https://octomon.dev/images/octomon-icon-tile.png"
     }
   },
-  "dateModified": "2026-11-09",
+  "dateModified": "2026-12-27",
   "hasPart": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "octomon",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS, Linux, Windows",
+      "softwareVersion": "0.12.2",
+      "datePublished": "2026-12-27",
+      "releaseNotes": "https://octomon.dev/changelog#v0.12.2",
+      "url": "https://github.com/securitypedant/octomon/releases/tag/v0.12.2"
+    },
     {
       "@type": "SoftwareApplication",
       "name": "octomon",
@@ -943,7 +953,7 @@
         <a href="/testing">testing page</a>.</p>
       </div>
       <ul class="versions">
-        <li class="vgroup"><span class="vlabel">0.12</span><a href="#v0.12.1">0.12.1</a><a href="#v0.12.0">0.12.0</a></li>
+        <li class="vgroup"><span class="vlabel">0.12</span><a href="#v0.12.2">0.12.2</a><a href="#v0.12.1">0.12.1</a><a href="#v0.12.0">0.12.0</a></li>
         <li class="vgroup"><span class="vlabel">0.11</span><a href="#v0.11.9">0.11.9</a><a href="#v0.11.8">0.11.8</a><a href="#v0.11.7">0.11.7</a><a href="#v0.11.6">0.11.6</a><a href="#v0.11.5">0.11.5</a><a href="#v0.11.4">0.11.4</a><a href="#v0.11.3">0.11.3</a><a href="#v0.11.2">0.11.2</a><a href="#v0.11.1">0.11.1</a><a href="#v0.11.0">0.11.0</a></li>
         <li class="vgroup"><span class="vlabel">0.10</span><a href="#v0.10.1">0.10.1</a><a href="#v0.10.0">0.10.0</a></li>
         <li class="vgroup"><span class="vlabel">0.9</span><a href="#v0.9.8">0.9.8</a><a href="#v0.9.7">0.9.7</a><a href="#v0.9.6">0.9.6</a><a href="#v0.9.5">0.9.5</a><a href="#v0.9.4">0.9.4</a><a href="#v0.9.3">0.9.3</a><a href="#v0.9.2">0.9.2</a><a href="#v0.9.1">0.9.1</a><a href="#v0.9.0">0.9.0</a></li>
@@ -962,6 +972,19 @@
   <section>
     <div class="wrap">
       <div class="post">
+
+        <article class="release" id="v0.12.2">
+          <h2><a href="#v0.12.2">0.12.2</a></h2>
+          <p class="relmeta"><time datetime="2026-12-27">27 December 2026</time> · <a href="https://github.com/securitypedant/octomon/releases/tag/v0.12.2">release on GitHub</a></p>
+          <p class="relsummary">I had to drop my car off at the dealership and had breakfast at a local franchise diner. I had some work to do, so asked to use their guest wifi. Oh man alive, was it bad. But what a great chance to test out Octomon on a terrible WiFi. As usual, led to some tweaking.</p>
+          <ul>
+          <li>The baseline for a network learns round trips, loss, DNS timing and signal. HTTPS filtered while other ports get out, HTTP blocked, a hijacking resolver, a single web target not answering. None of those touch what is learned, yet any of them can stand for a whole visit and used to hold the location at &quot;learning from scratch&quot;.</li>
+          <li>Slow DNS blanks only the DNS fields. A slow or flaky resolver says nothing about round trips, so a minute with a DNS finding standing now folds with latency and loss learned and the resolver time and web time-to-first-byte left blank.</li>
+          <li>As a network swings around the values, octomon can be uncertain in it&#39;s analysis. A degraded finding that has stood for ten minutes was already treated as the location&#39;s weather. One that clears and comes back, filling ten of the last twenty minutes on this network without ever standing ten straight, is the same weather and now folds the same way.</li>
+          <li>The Wi-Fi link finding names what triggered it. Frame errors on a strong signal read &quot;Wi-Fi link is weak (rssi -43 dBm)&quot;, accusing a healthy radio. It now says &quot;losing frames (5.2% errors, signal is fine at rssi -43 dBm)&quot;, or both when both apply.</li>
+          <li>The Wi-Fi receive rate, beside the transmit rate (issue #51, thanks to François Vergès). Uplink and downlink negotiate their rates separately, and a client whose rx rate sits far below its tx rate, often, is being heard worse than it hears the access point, which is what too much power on the AP or a 6 GHz low-power-indoor regime looks like from the client. Where the platform reports it, the signal graph&#39;s title reads &quot;tx 864 · rx 720 Mb/s&quot; and both rates are drawn on one scale, so a gap between them is a gap on the chart; <code>--doctor</code> shows <code>rx=</code>, the CSV log gains a <code>rx_rate_mbps</code> row, and the link finding&#39;s evidence carries both. Windows reports both rates from the association, Linux gets both from <code>iw dev &lt;if&gt; link</code> when <code>iw</code> is installed (also replacing nmcli&#39;s advertised maximum with the rate in use), and macOS has no public receive-rate API, so there it says <code>rx=n/a</code> and the graph stays as it was.</li>
+          </ul>
+        </article>
 
         <article class="release" id="v0.12.1">
           <h2><a href="#v0.12.1">0.12.1</a></h2>

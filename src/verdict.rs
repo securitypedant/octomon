@@ -1440,12 +1440,13 @@ pub fn evaluate(s: &AppState) -> Triage {
         if weak || err_pct.is_some_and(|e| e >= th::WIFI_ERR_BAD_PCT) {
             let hurting = !gw_fine && gw_health != Health::NoData && !gw_drops_icmp;
             let mut evidence = vec![format!(
-                "rssi {rssi} dBm{}, tx {:.0} Mb/s",
+                "rssi {rssi} dBm{}, tx {:.0} Mb/s{}",
                 s.signal
                     .noise_dbm
                     .map(|n| format!(" (noise {n}, SNR {})", rssi - n))
                     .unwrap_or_default(),
-                s.signal.tx_rate_mbps
+                s.signal.tx_rate_mbps,
+                rx_rate_note(s, ", ")
             )];
             if let Some(b) = baseline
                 && let Some(normal) = b.rssi_dbm
@@ -3226,8 +3227,9 @@ fn build_rungs(
             (
                 status,
                 format!(
-                    "Wi-Fi rssi {rssi} dBm · tx {:.0} Mb/s{err_detail}",
-                    s.signal.tx_rate_mbps
+                    "Wi-Fi rssi {rssi} dBm · tx {:.0} Mb/s{}{err_detail}",
+                    s.signal.tx_rate_mbps,
+                    rx_rate_note(s, " · ")
                 ),
             )
         }
@@ -4840,6 +4842,16 @@ pub async fn run(state: std::sync::Arc<parking_lot::Mutex<AppState>>, cfg: crate
 fn latency_shaped(f: &Finding) -> bool {
     f.cause == Cause::Bufferbloat
         || (f.cause == Cause::GatewayLan && f.summary.contains("latency inflated"))
+}
+
+/// "rx 720 Mb/s" behind `sep` when the platform reports a receive rate, else
+/// nothing: macOS and `/proc/net/wireless` have no such figure, and printing
+/// a zero there would read as a dead link.
+fn rx_rate_note(s: &AppState, sep: &str) -> String {
+    s.signal
+        .rx_rate_mbps
+        .map(|rx| format!("{sep}rx {rx:.0} Mb/s"))
+        .unwrap_or_default()
 }
 
 /// A finding whose only skewed measurements carry resolver time: slow or

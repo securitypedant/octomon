@@ -9,6 +9,16 @@ binaries for macOS, Linux and Windows. From 0.12.0 on, each release is also
 run against real VPN clients before it ships; the results are on the
 [testing page](/testing).
 
+## 0.12.2 · 2026-12-27
+
+I had to drop my car off at the dealership and had breakfast at a local franchise diner. I had some work to do, so asked to use their guest wifi. Oh man alive, was it bad. But what a great chance to test out Octomon on a terrible WiFi. As usual, led to some tweaking.
+
+- The baseline for a network learns round trips, loss, DNS timing and signal. HTTPS filtered while other ports get out, HTTP blocked, a hijacking resolver, a single web target not answering. None of those touch what is learned, yet any of them can stand for a whole visit and used to hold the location at "learning from scratch".
+- Slow DNS blanks only the DNS fields. A slow or flaky resolver says nothing about round trips, so a minute with a DNS finding standing now folds with latency and loss learned and the resolver time and web time-to-first-byte left blank.
+- As a network swings around the values, octomon can be uncertain in it's analysis. A degraded finding that has stood for ten minutes was already treated as the location's weather. One that clears and comes back, filling ten of the last twenty minutes on this network without ever standing ten straight, is the same weather and now folds the same way.
+- The Wi-Fi link finding names what triggered it. Frame errors on a strong signal read "Wi-Fi link is weak (rssi -43 dBm)", accusing a healthy radio. It now says "losing frames (5.2% errors, signal is fine at rssi -43 dBm)", or both when both apply.
+- The Wi-Fi receive rate, beside the transmit rate (issue #51, thanks to François Vergès). Uplink and downlink negotiate their rates separately, and a client whose rx rate sits far below its tx rate, often, is being heard worse than it hears the access point, which is what too much power on the AP or a 6 GHz low-power-indoor regime looks like from the client. Where the platform reports it, the signal graph's title reads "tx 864 · rx 720 Mb/s" and both rates are drawn on one scale, so a gap between them is a gap on the chart; `--doctor` shows `rx=`, the CSV log gains a `rx_rate_mbps` row, and the link finding's evidence carries both. Windows reports both rates from the association, Linux gets both from `iw dev <if> link` when `iw` is installed (also replacing nmcli's advertised maximum with the rate in use), and macOS has no public receive-rate API, so there it says `rx=n/a` and the graph stays as it was.
+
 ## 0.12.1 · 2026-11-09
 
 I built a simple test rig in Docker that allows me to configure several different VPN clients and test octomon to correctly identify them, also I had one container test faults that Octomon should respond correctly to. Results of [testing here](/testing). While building the rig, I found some bugs... which is kinda the point!

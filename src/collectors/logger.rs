@@ -263,6 +263,17 @@ fn format_rows(s: &AppState, stamp: &str) -> String {
             format!("{:.0}", s.signal.tx_rate_mbps),
             "Mbps",
         );
+        // Only where the platform reports one; an absent row is "not
+        // measured", where a 0 would read as a dead link.
+        if let Some(rx) = s.signal.rx_rate_mbps {
+            row(
+                "wifi",
+                &s.netinfo.iface,
+                "rx_rate_mbps",
+                format!("{rx:.0}"),
+                "Mbps",
+            );
+        }
     }
 
     // Per-process talkers. The list is a session ranking, so processes that

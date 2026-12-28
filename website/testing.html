@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>octomon: tested against real VPN clients</title>
-<meta name="description" content="What octomon 0.12.1 was checked for before release: Several clients installed at once, Fault injection, NordVPN app, OpenVPN, Tailscale, Unnamed tunnel, Cloudflare WARP, WireGuard, 40 phases, 195 checks.">
+<meta name="description" content="What octomon 0.12.2 was checked for before release: Several clients installed at once, Fault injection, NordVPN app, OpenVPN, Tailscale, Unnamed tunnel, Cloudflare WARP, WireGuard, 40 phases, 195 checks.">
 <meta name="author" content="Simon Thorpe">
 <link rel="canonical" href="https://octomon.dev/testing">
 <link rel="alternate" type="application/rss+xml" title="octomon blog" href="/blog/feed.xml">
@@ -17,14 +17,14 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://octomon.dev/testing">
 <meta property="og:title" content="octomon: tested against real VPN clients">
-<meta property="og:description" content="Real VPN clients in containers, checked against octomon 0.12.1: naming, labels, location identity across reconnects, and the analysis under injected faults.">
+<meta property="og:description" content="Real VPN clients in containers, checked against octomon 0.12.2: naming, labels, location identity across reconnects, and the analysis under injected faults.">
 <meta property="og:image" content="https://octomon.dev/images/octomon-og-card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="octomon: tested against real VPN clients">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="octomon: tested against real VPN clients">
-<meta name="twitter:description" content="Real VPN clients in containers, checked against octomon 0.12.1: naming, labels, location identity across reconnects, and the analysis under injected faults.">
+<meta name="twitter:description" content="Real VPN clients in containers, checked against octomon 0.12.2: naming, labels, location identity across reconnects, and the analysis under injected faults.">
 <meta name="twitter:image" content="https://octomon.dev/images/octomon-og-card.png">
 <link rel="stylesheet" href="/tokens.css">
 <style>
@@ -343,7 +343,7 @@
   "@id": "https://octomon.dev/testing",
   "url": "https://octomon.dev/testing",
   "name": "octomon: tested against real VPN clients",
-  "dateModified": "2026-11-09",
+  "dateModified": "2026-11-16",
   "publisher": {
     "@type": "Organization",
     "name": "octomon",
@@ -406,10 +406,10 @@
     </div>
   </div>
 
-  <section id="v0.12.1">
+  <section id="v0.12.2">
     <div class="wrap">
-      <h2>octomon 0.12.1 <span class="muted">· tested 9 November 2026</span></h2>
-      <p class="runmeta">9 clients · 40 phases · 195 checks · <span class="ok">every check held</span> · Linux containers on Docker Desktop (macOS host) · built from <a href="https://github.com/securitypedant/octomon/commit/92490d9"><code>92490d9</code></a></p>
+      <h2>octomon 0.12.2 <span class="muted">· tested 16 November 2026</span></h2>
+      <p class="runmeta">9 clients · 40 phases · 195 checks · <span class="ok">every check held</span> · Linux containers on Docker Desktop (macOS host) · built from <a href="https://github.com/securitypedant/octomon/commit/5e3c525"><code>5e3c525</code></a> with uncommitted changes</p>
       <div class="post">
         <h3>What this release was checked for</h3>
         <dl class="areas">
@@ -505,7 +505,7 @@
           </tr>
 <tr>
             <td>15% packet loss on the link</td>
-            <td>problems: internet <span class="muted">(exit 1)</span></td>
+            <td>problems: gateway / LAN <span class="muted">(exit 1)</span></td>
             <td class="checks"><span class="chk"><span class="ok">✓</span> key</span> <span class="chk"><span class="ok">✓</span> noticed</span> <span class="chk"><span class="ok">✓</span> gateway flagged</span> <span class="chk"><span class="ok">✓</span> clean log</span></td>
           </tr>
 <tr>

@@ -1238,6 +1238,7 @@ fn reset_panel(s: &mut AppState) {
         Panel::NetInfo => {
             s.signal.rssi_hist.data.clear();
             s.signal.tx_hist.data.clear();
+            s.signal.rx_hist.data.clear();
             for p in &mut s.dns {
                 p.hist.data.clear();
                 p.sent = 0;
@@ -3577,8 +3578,15 @@ fn snapshot_text(s: &AppState) -> String {
         );
     }
     if let Some(w) = &n.wifi {
+        // The receive rate is only readable on some platforms (Windows,
+        // Linux with `iw`); say so rather than print an empty value.
+        let rx = if w.rx_rate.is_empty() {
+            "n/a"
+        } else {
+            w.rx_rate.as_str()
+        };
         println!(
-            "  wifi: ssid={} phy={} ch={} signal={} tx={}",
+            "  wifi: ssid={} phy={} ch={} signal={} tx={} rx={rx}",
             w.ssid, w.phy, w.channel, w.rssi, w.tx_rate
         );
         if let Some(c) = w.congestion() {
@@ -3596,8 +3604,12 @@ fn snapshot_text(s: &AppState) -> String {
             Some(n) => format!("{n} dBm"),
             None => "n/a".to_string(),
         };
+        let rx = match sig.rx_rate_mbps {
+            Some(rx) => format!("{rx:.0} Mb/s"),
+            None => "n/a".to_string(),
+        };
         println!(
-            "  live signal: rssi={} dBm  noise={noise}  tx={:.0} Mb/s  ({} samples)",
+            "  live signal: rssi={} dBm  noise={noise}  tx={:.0} Mb/s  rx={rx}  ({} samples)",
             sig.rssi_dbm,
             sig.tx_rate_mbps,
             sig.rssi_hist.data.len()

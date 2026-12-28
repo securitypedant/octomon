@@ -21,8 +21,10 @@ pub async fn run(state: Arc<Mutex<AppState>>) {
                 sd.rssi_dbm = sig.rssi_dbm;
                 sd.noise_dbm = sig.noise_dbm;
                 sd.tx_rate_mbps = sig.tx_rate_mbps;
+                sd.rx_rate_mbps = sig.rx_rate_mbps;
                 sd.rssi_hist.push(sig.rssi_dbm as f64);
                 sd.tx_hist.push(sig.tx_rate_mbps);
+                sd.rx_hist.push_slot(sig.rx_rate_mbps);
             }
             None => state.lock().signal.present = false,
         }

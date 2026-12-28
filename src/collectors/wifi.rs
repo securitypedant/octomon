@@ -62,8 +62,12 @@ pub async fn run(state: Arc<Mutex<AppState>>, refresh: Arc<Notify>) {
                     let detail = vec![
                         format!("before: {prev}"),
                         format!(
-                            "after:  {} · {} · ch {} · signal {} · tx {}",
-                            w.ssid, w.phy, w.channel, w.rssi, w.tx_rate
+                            "after:  {} · {} · ch {} · signal {} · {}",
+                            w.ssid,
+                            w.phy,
+                            w.channel,
+                            w.rssi,
+                            w.rates()
                         ),
                     ];
                     let iface = s.netinfo.iface.clone();
@@ -94,8 +98,11 @@ pub async fn run(state: Arc<Mutex<AppState>>, refresh: Arc<Notify>) {
                     let detail = vec![
                         format!("before: ch {prev_ch}"),
                         format!(
-                            "after:  ch {} · {} · signal {} · tx {}",
-                            w.channel, w.phy, w.rssi, w.tx_rate
+                            "after:  ch {} · {} · signal {} · {}",
+                            w.channel,
+                            w.phy,
+                            w.rssi,
+                            w.rates()
                         ),
                     ];
                     let iface = s.netinfo.iface.clone();

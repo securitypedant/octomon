@@ -566,6 +566,29 @@
           </div>
         </details>
 
+        <details>
+          <summary>Why does the Wi-Fi graph show a transmit rate but no receive rate on my Mac?</summary>
+          <div class="a">
+            <p>Wi-Fi negotiates each direction's rate separately. A client
+            that receives at a much lower rate than it sends, often, is being
+            heard worse than it hears the access point, which is what an AP
+            running too much power, or a 6&nbsp;GHz low-power-indoor network
+            with a power-limited client, looks like from your side of the
+            link. So where the operating system reports both, octomon shows
+            both: the signal graph's title reads "tx 864 · rx 720 Mb/s", the
+            two rates are drawn on one scale so a gap between them is a gap on
+            the chart, and <code>--doctor</code> prints <code>rx=</code>.</p>
+            <p>Windows reports both rates from the association. Linux gets
+            both from <code>iw dev &lt;if&gt; link</code> when <code>iw</code>
+            is installed (and that live rate replaces the advertised maximum
+            NetworkManager reports). macOS has no public API for the receive
+            rate: CoreWLAN exposes <code>transmitRate</code> only, and even
+            <code>sudo wdutil info</code> prints no rx figure. Rather than
+            show a zero that reads as a dead link, octomon says
+            <code>rx=n/a</code> there and leaves the graph as it was.</p>
+          </div>
+        </details>
+
       </div>
     </div>
   </section>
