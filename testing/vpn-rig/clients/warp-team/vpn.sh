@@ -58,8 +58,9 @@ case "$1" in
     connect) daemon; $WARP connect; wait_connected ;;
     reconnect) daemon; $WARP disconnect || true; sleep 2; $WARP connect; wait_connected ;;
     # A fresh device identity: the daemon re-enrols from mdm.xml by itself
-    # and the org hands out the next addresses.
-    reregister) daemon; $WARP registration delete || true; wait_for 45 registered; wait_connected ;;
+    # and the org hands out the next addresses. Recent clients leave the new
+    # registration disconnected ("Manual Disconnection"), so connect again.
+    reregister) daemon; $WARP registration delete || true; wait_for 45 registered; $WARP connect || true; wait_connected ;;
     # The device with only its v4 left: the name must come from the running
     # daemon and the resolvers, whichever v4 shape the org hands out.
     no-v6) daemon; ip -6 addr flush dev CloudflareWARP; ip addr show dev CloudflareWARP ;;
