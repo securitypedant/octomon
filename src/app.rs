@@ -1734,766 +1734,6 @@ impl Default for History {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::net::Ipv4Addr;
-
-    /// A resolver is judged by its last few outcomes before the minute-long
-    /// window: three timeouts in a row is down, three answers in a row is
-    /// back — in both cases without waiting for the window to turn over.
-    #[test]
-    fn a_resolver_is_judged_down_and_back_by_streak() {
-        let mut p = DnsProbe::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 4)));
-        for _ in 0..DNS_RECENT {
-            p.record(Some(5.0));
-        }
-        p.record(None);
-        p.record(None);
-        assert!(!p.failing(50.0), "two timeouts are not yet an outage");
-        p.record(None);
-        assert!(p.failing(50.0), "three in a row is, at 25% of the window");
-        // Stopped for a while: the window is mostly failures now.
-        for _ in 0..DNS_RECENT {
-            p.record(None);
-        }
-        p.record(Some(5.0));
-        p.record(Some(5.0));
-        assert!(p.failing(50.0), "two answers do not clear a full window");
-        p.record(Some(5.0));
-        assert!(!p.failing(50.0), "three answers in a row: it is back");
-        // No streak to go on: the window share decides.
-        let mut q = DnsProbe::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 4)));
-        for ok in [false, true, false, true, false, true] {
-            q.record(ok.then_some(5.0));
-        }
-        assert!(
-            q.failing(50.0),
-            "50% of the window with no streak either way"
-        );
-    }
-
-    /// [W] in the Network panel asks about the resolver under the cursor —
-    /// and nothing when the history pane holds the cursor instead.
-    #[test]
-    fn whois_in_the_network_panel_targets_the_selected_resolver() {
-        let mut s = AppState::new(vec![]);
-        s.focus = Panel::NetInfo;
-        s.netinfo.dns = vec!["192.168.1.4".into(), "172.64.36.1".into()];
-        s.net_sel = 1;
-        assert_eq!(
-            s.selected_addr(),
-            Some(IpAddr::V4(Ipv4Addr::new(172, 64, 36, 1)))
-        );
-        s.sub_pane = SubPane::Secondary;
-        assert_eq!(s.selected_addr(), None);
-        s.sub_pane = SubPane::Primary;
-        s.netinfo.dns.clear();
-        assert_eq!(s.selected_addr(), None, "no resolvers, nothing to ask");
-    }
-
-    /// The Network panel's cursor walks every address the panel shows —
-    /// interface, gateway, resolvers — in visual order, and duplicates stay
-    /// distinct stops (a gateway that is also the resolver is both).
-    #[test]
-    fn network_panel_cursor_walks_every_address() {
-        let mut s = AppState::new(vec![]);
-        s.focus = Panel::NetInfo;
-        s.netinfo.ipv4 = vec!["10.0.0.5/24".into()];
-        s.netinfo.gateway_ip = "10.0.0.1".into();
-        s.netinfo.dns = vec!["10.0.0.1".into()];
-        assert_eq!(s.netinfo_addrs().len(), 3);
-        s.net_sel = 0;
-        assert_eq!(
-            s.selected_addr(),
-            Some(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))),
-            "the /24 suffix is display, not part of the address"
-        );
-        s.net_sel = 1;
-        assert_eq!(
-            s.selected_addr(),
-            Some(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)))
-        );
-    }
-
-    #[test]
-    fn pinned_talkers_hold_the_top_whatever_the_sort_says() {
-        let proc = |name: &str, total: u64| ProcBandwidth {
-            name: name.into(),
-            total_bytes: total,
-            ..Default::default()
-        };
-        let mut s = AppState::new(vec![]);
-        s.processes = vec![proc("small", 10), proc("mid", 50), proc("big", 99)];
-        // Sort by total, descending: big, mid, small.
-        s.bw_sort = Some((2, true));
-        assert_eq!(s.process_order(), vec![2, 1, 0]);
-        // Pinning floats "small" over the sort; the rest keep their order.
-        s.pinned_procs.push("small".into());
-        assert_eq!(s.process_order(), vec![0, 2, 1]);
-        // Unpinning restores the plain sort.
-        s.pinned_procs.clear();
-        assert_eq!(s.process_order(), vec![2, 1, 0]);
-    }
-
-    /// The '/' filter narrows the process table by name or pid, and the
-    /// zoom's split now↓/now↑ sort keys (7/8) rank by one direction of the
-    /// live rate — while the bundle's CSV order stays complete regardless.
-    #[test]
-    fn talkers_filter_and_split_now_sort_keys() {
-        let proc = |name: &str, pid: u32, d: f64, u: f64| ProcBandwidth {
-            name: name.into(),
-            pid,
-            down_bps: d,
-            up_bps: u,
-            ..Default::default()
-        };
-        let mut s = AppState::new(vec![]);
-        s.processes = vec![
-            proc("firefox", 100, 50.0, 900.0),
-            proc("rsync", 250, 800.0, 10.0),
-            proc("Spotify", 300, 400.0, 400.0),
-        ];
-        // Case-insensitive on the name; pids match on their digits.
-        s.bw_filter = "SPOT".into();
-        assert_eq!(s.process_order(), vec![2]);
-        s.bw_filter = "25".into();
-        assert_eq!(s.process_order(), vec![1]);
-        s.bw_filter = "   ".into();
-        assert_eq!(s.process_order().len(), 3, "whitespace is no filter");
-
-        s.bw_filter.clear();
-        s.bw_sort = Some((7, true));
-        assert_eq!(s.process_order(), vec![1, 2, 0], "now↓ ranks by download");
-        s.bw_sort = Some((8, true));
-        assert_eq!(s.process_order(), vec![0, 2, 1], "now↑ ranks by upload");
-
-        // The support bundle lists every process whatever the screen shows.
-        s.bw_filter = "firefox".into();
-        assert_eq!(s.process_order(), vec![0]);
-        assert_eq!(s.process_order_all().len(), 3);
-    }
-
-    /// The same filter reaches the remotes table through address, port, and
-    /// the owning process.
-    #[test]
-    fn remote_filter_matches_address_port_and_process() {
-        let remote = |a: &str, port: u16, process: &str| RemoteBandwidth {
-            addr: a.parse().unwrap(),
-            port,
-            ports: 1,
-            process: process.into(),
-            down_bytes: 0,
-            up_bytes: 0,
-            total_bytes: 0,
-            share: 0.0,
-            down_bps: 0.0,
-            up_bps: 0.0,
-            down_hist: Vec::new(),
-            up_hist: Vec::new(),
-        };
-        let mut s = AppState::new(vec![]);
-        s.bw_view = BwView::Remotes;
-        s.remotes = vec![
-            remote("151.101.193.111", 443, "firefox"),
-            remote("2606:4700:4700::1111", 53, "mDNSResponder"),
-        ];
-        s.bw_filter = "151.101".into();
-        assert_eq!(s.remote_order(), vec![0]);
-        s.bw_filter = "443".into();
-        assert_eq!(s.remote_order(), vec![0]);
-        s.bw_filter = "mdns".into();
-        assert_eq!(s.remote_order(), vec![1]);
-        s.bw_filter = "no-such".into();
-        assert!(s.remote_order().is_empty());
-        assert_eq!(s.remote_order_all().len(), 2, "the bundle stays complete");
-    }
-
-    /// The stacked graph sums exactly the rows the filter keeps, lined up by
-    /// their newest sample, and stretches the talkers' tick over the graph's
-    /// columns.
-    #[test]
-    fn filtered_bw_hist_sums_only_the_shown_rows() {
-        let proc = |name: &str, bps: f64, hist: &[u64]| ProcBandwidth {
-            name: name.into(),
-            down_bps: bps,
-            up_bps: bps / 2.0,
-            down_hist: hist.to_vec(),
-            up_hist: hist.iter().map(|v| v / 2).collect(),
-            ..Default::default()
-        };
-        let mut s = AppState::new(vec![]);
-        // One column per tick, both clocks in step, so the sums read off.
-        s.tp_interval_ms = 2000;
-        let now = std::time::Instant::now();
-        s.throughput.sampled_at = Some(now);
-        s.procs_sampled_at = Some(now);
-        s.processes = vec![
-            proc("firefox", 100.0, &[10, 20, 30]),
-            proc("firefox-helper", 50.0, &[5]),
-            proc("rsync", 1000.0, &[700, 700, 700]),
-        ];
-        assert!(s.filtered_bw_hist(10).is_none(), "no filter, no overlay");
-        s.bw_filter = "fire".into();
-        let fb = s.filtered_bw_hist(3).unwrap();
-        assert_eq!(fb.down, vec![10, 20, 35], "newest samples line up");
-        assert_eq!(fb.up, vec![5, 10, 17]);
-        assert!((fb.down_now - 150.0).abs() < 1e-9);
-        assert!((fb.up_now - 75.0).abs() < 1e-9);
-        // A pinned row that does not match is not on screen, so not summed.
-        s.pinned_procs.push("rsync".into());
-        assert_eq!(s.filtered_bw_hist(3).unwrap().down, vec![10, 20, 35]);
-        // Nothing matches: zeros, not None — the dim total still shows.
-        s.bw_filter = "zzz".into();
-        let fb = s.filtered_bw_hist(3).unwrap();
-        assert!(fb.down == vec![0, 0, 0] && fb.down_now == 0.0);
-        // At the default 1 s graph cadence each 2 s tick spans two columns.
-        s.tp_interval_ms = 1000;
-        s.bw_filter = "helper".into();
-        assert_eq!(s.filtered_bw_hist(4).unwrap().down, vec![0, 0, 5, 5]);
-        // The remotes table has its own rows and its own filter.
-        s.bw_view = BwView::Remotes;
-        s.bw_filter = "151".into();
-        s.remotes = vec![RemoteBandwidth {
-            addr: "151.101.193.111".parse().unwrap(),
-            port: 443,
-            ports: 1,
-            process: "curl".into(),
-            down_bytes: 0,
-            up_bytes: 0,
-            total_bytes: 0,
-            share: 0.0,
-            down_bps: 7.0,
-            up_bps: 0.0,
-            down_hist: vec![3, 4],
-            up_hist: vec![0, 0],
-        }];
-        let fb = s.filtered_bw_hist(4).unwrap();
-        assert_eq!(fb.down, vec![3, 3, 4, 4]);
-        assert!((fb.down_now - 7.0).abs() < 1e-9);
-    }
-
-    /// The talkers tick lands every two seconds while the graph gains a
-    /// column every second. Placing ticks by time keeps each one on the same
-    /// columns as the graph advances: a second after the tick, the newest
-    /// column carries the tick still running, and nothing slips.
-    #[test]
-    fn ticks_are_placed_on_columns_by_time_not_count() {
-        // In step: each tick covers two columns.
-        assert_eq!(
-            place_on_columns(&[1, 2, 3], 6, 0, 1000, 2000),
-            vec![1, 1, 2, 2, 3, 3]
-        );
-        // One second later the graph has a new column; the ticks stay put
-        // and the running tick extends into it.
-        assert_eq!(
-            place_on_columns(&[1, 2, 3], 6, 1000, 1000, 2000),
-            vec![1, 2, 2, 3, 3, 3]
-        );
-        // The talkers published a little after the graph's newest sample:
-        // their tick still covers that column's midpoint, so nothing moves…
-        assert_eq!(
-            place_on_columns(&[1, 2, 3], 6, -300, 1000, 2000),
-            vec![1, 1, 2, 2, 3, 3]
-        );
-        // …until it is more than half a column ahead, when the newest tick
-        // has only one column of graph under it yet.
-        assert_eq!(
-            place_on_columns(&[1, 2, 3], 6, -700, 1000, 2000),
-            vec![0, 1, 1, 2, 2, 3]
-        );
-        // Equal clocks: one column per tick; too few ticks pad with zeros.
-        assert_eq!(place_on_columns(&[1, 2, 3], 2, 0, 2000, 2000), vec![2, 3]);
-        assert_eq!(
-            place_on_columns(&[1, 2], 5, 0, 2000, 2000),
-            vec![0, 0, 0, 1, 2]
-        );
-        assert_eq!(place_on_columns(&[], 3, 0, 1000, 2000), vec![0, 0, 0]);
-        // A faster graph: 500 ms columns, four per tick.
-        assert_eq!(place_on_columns(&[7], 5, 0, 500, 2000), vec![0, 7, 7, 7, 7]);
-        assert_eq!(
-            sum_tail_aligned([&[1u64, 2, 3][..], &[10][..]].into_iter()),
-            vec![1, 2, 13]
-        );
-        assert_eq!(sum_tail_aligned(std::iter::empty()), Vec::<u64>::new());
-    }
-
-    /// A newer version found at startup opens the update notice, but only
-    /// once nothing else is on screen; found later, it is a timeline entry
-    /// only. The same version is never announced twice.
-    #[test]
-    fn a_newer_version_at_startup_raises_the_notice_once_the_screen_is_free() {
-        let mut s = AppState::new(vec![]);
-        s.overlay = Overlay::Explainer;
-        s.announce_update("9.9.9".into(), true);
-        assert_eq!(s.update_available.as_deref(), Some("9.9.9"));
-        assert_eq!(s.events.len(), 1);
-        assert!(s.events[0].message.contains("v9.9.9 is available"));
-        s.surface_pending_update();
-        assert_eq!(
-            s.overlay,
-            Overlay::Explainer,
-            "the welcome keeps the screen"
-        );
-        s.overlay = Overlay::None;
-        s.surface_pending_update();
-        assert_eq!(s.overlay, Overlay::Update);
-        assert!(!s.update_pending);
-        // Announced again (another refresh): nothing new.
-        s.overlay = Overlay::None;
-        s.announce_update("9.9.9".into(), true);
-        assert_eq!(s.events.len(), 1);
-        s.surface_pending_update();
-        assert_eq!(s.overlay, Overlay::None);
-        // Found mid-session: timeline only.
-        s.announce_update("9.9.10".into(), false);
-        assert_eq!(s.events.len(), 2);
-        s.surface_pending_update();
-        assert_eq!(s.overlay, Overlay::None);
-    }
-
-    /// '/' on one table must not narrow the other: each table keeps its own
-    /// filter, parked and swapped alongside its sort when 'n' switches.
-    #[test]
-    fn each_talkers_table_keeps_its_own_filter() {
-        let proc = |name: &str| ProcBandwidth {
-            name: name.into(),
-            ..Default::default()
-        };
-        let mut s = AppState::new(vec![]);
-        s.processes = vec![proc("firefox"), proc("rsync")];
-        s.remotes = vec![RemoteBandwidth {
-            addr: "151.101.193.111".parse().unwrap(),
-            port: 443,
-            ports: 1,
-            process: "curl".into(),
-            down_bytes: 0,
-            up_bytes: 0,
-            total_bytes: 0,
-            share: 0.0,
-            down_bps: 0.0,
-            up_bps: 0.0,
-            down_hist: Vec::new(),
-            up_hist: Vec::new(),
-        }];
-        // Typed while the processes table is shown…
-        s.bw_filter = "fire".into();
-        assert_eq!(s.process_order(), vec![0]);
-        assert_eq!(s.remote_order(), vec![0], "remotes keep every row");
-        // …and parked by the swap 'n' performs: the remotes table arrives
-        // unfiltered while the processes filter waits, still applied.
-        std::mem::swap(&mut s.bw_filter, &mut s.bw_filter_other);
-        s.bw_view = BwView::Remotes;
-        assert_eq!(s.remote_order(), vec![0]);
-        assert_eq!(s.process_order(), vec![0], "parked filter still narrows");
-        assert!(s.bw_filter.is_empty(), "the shown table starts unfiltered");
-    }
-
-    #[test]
-    fn the_current_location_is_pinned_to_the_top_of_the_list() {
-        let named = |label: &str| crate::baseline::Baseline {
-            label: label.into(),
-            samples: 9,
-            ..Default::default()
-        };
-        let mut s = AppState::new(vec![]);
-        s.locations = Some(vec![
-            ("home".into(), named("Home")),
-            ("cafe".into(), named("Cafe")),
-        ]);
-        // On the cafe network: its entry moves up, carrying the live baseline
-        // (fresher than the disk copy loaded when the overlay opened).
-        s.baseline_key = Some("cafe".into());
-        let mut live = named("Cafe");
-        live.samples = 12;
-        s.baseline = Some(live);
-        let v = s.locations_view().unwrap();
-        assert_eq!(v[0].0, "cafe");
-        assert_eq!(v[0].1.samples, 12, "the live baseline, not the disk copy");
-        assert_eq!(v[1].0, "home");
-    }
-
-    /// Deleting a location from the overlay: a stored one is simply gone;
-    /// the network we are *on* comes straight back blank, because the list
-    /// merges the live baseline in whenever disk has no entry for it.
-    #[test]
-    fn deleting_the_current_location_leaves_a_blank_entry_others_vanish() {
-        let learned = |label: &str| crate::baseline::Baseline {
-            label: label.into(),
-            medium: "Wi-Fi (wireless)".into(),
-            samples: 40,
-            gateway_ms: Some(4.0),
-            ..Default::default()
-        };
-        let mut s = AppState::new(vec![]);
-        s.baseline_key = Some("home".into());
-        s.baseline = Some(learned("Home"));
-        s.locations = Some(vec![
-            ("home".into(), learned("Home")),
-            ("cafe".into(), learned("Cafe")),
-        ]);
-
-        // A stored, non-current location: removed, nothing replaces it.
-        s.locations.as_mut().unwrap().retain(|(k, _)| k != "cafe");
-        let v = s.locations_view().unwrap();
-        assert_eq!(v.len(), 1);
-        assert_eq!(v[0].0, "home");
-
-        // The current one: the same reset the key handler performs.
-        s.locations.as_mut().unwrap().retain(|(k, _)| k != "home");
-        s.baseline = s.baseline.take().map(|old| crate::baseline::Baseline {
-            label: old.label,
-            medium: old.medium,
-            ..Default::default()
-        });
-        let v = s.locations_view().unwrap();
-        assert_eq!(v.len(), 1, "the live network is merged back in");
-        let (key, b) = &v[0];
-        assert_eq!(key, "home");
-        assert_eq!(b.label, "Home");
-        assert_eq!(b.medium, "Wi-Fi (wireless)");
-        assert_eq!(b.samples, 0, "learned data is gone");
-        assert_eq!(b.gateway_ms, None);
-    }
-
-    fn target_with(samples: &[f64]) -> TargetStat {
-        let mut t = TargetStat::new("t".into(), IpAddr::V4(Ipv4Addr::LOCALHOST));
-        for &s in samples {
-            t.record_reply(s);
-        }
-        t
-    }
-
-    #[test]
-    fn stats_distribution() {
-        // 1..=100 ms
-        let samples: Vec<f64> = (1..=100).map(|x| x as f64).collect();
-        let t = target_with(&samples);
-        let st = t.stats(100);
-        assert_eq!(st.min, Some(1.0));
-        assert_eq!(st.max, Some(100.0));
-        assert_eq!(st.mean, Some(50.5));
-        // p95 index = round(99 * 0.95) = 94 -> value 95
-        assert_eq!(st.p95, Some(95.0));
-        assert!((st.stddev - 28.866).abs() < 0.01);
-    }
-
-    /// Losses right after a reset are the switchover (routes settling, a VPN
-    /// handshaking, stale probes timing out), not the new path: they are
-    /// dropped, so the loss column starts at 0% instead of reading 30% and
-    /// trickling down as the window refills. The first reply ends the grace.
-    #[test]
-    fn losses_right_after_a_reset_are_the_switchover_not_the_path() {
-        let mut t = TargetStat::new("a".into(), IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)));
-        for _ in 0..10 {
-            t.record_reply(10.0);
-        }
-        t.reset();
-        for _ in 0..5 {
-            t.record_loss(); // in-flight probes from the old network
-        }
-        assert_eq!(
-            t.recent_loss_pct(WINDOW),
-            0.0,
-            "switchover losses are not the path's"
-        );
-        assert_eq!(t.sent, 0, "not even counted as sent");
-        t.record_reply(12.0); // the new path works — the grace is over
-        t.record_loss();
-        assert_eq!(
-            t.recent_loss_pct(WINDOW),
-            50.0,
-            "losses after first proof are real"
-        );
-    }
-
-    #[test]
-    fn stats_respects_window() {
-        let samples: Vec<f64> = (1..=100).map(|x| x as f64).collect();
-        let t = target_with(&samples);
-        // Only the most recent 10 samples (91..=100).
-        let st = t.stats(10);
-        assert_eq!(st.min, Some(91.0));
-        assert_eq!(st.max, Some(100.0));
-    }
-
-    #[test]
-    fn bufferbloat_is_mean_over_idle_floor() {
-        // Idle floor 10ms, then a burst of 110ms spikes.
-        let mut samples = vec![10.0; 5];
-        samples.extend(vec![110.0; 5]);
-        let t = target_with(&samples);
-        // min_ever = 10; mean over window = 60 => bloat = 50.
-        assert_eq!(t.bufferbloat_ms(10), Some(50.0));
-    }
-
-    #[test]
-    fn name_sort_groups_discovered_first() {
-        let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
-        let mut s = AppState::new(vec![
-            TargetStat::new("Zebra".into(), ip),
-            TargetStat::new("Alpha".into(), ip),
-        ]);
-        let mut gw = TargetStat::new("gateway".into(), ip);
-        gw.discovered = true;
-        let mut h2 = TargetStat::new("hop 2".into(), ip);
-        h2.discovered = true;
-        s.targets.push(gw);
-        s.targets.push(h2);
-
-        s.q_sort = Some((0, false)); // sort by name
-        let order = s.quality_order();
-        let labels: Vec<&str> = order.iter().map(|&i| s.targets[i].label.as_str()).collect();
-        // Discovered grouped first (gateway before hop, by id), then alphabetical.
-        assert_eq!(labels, vec!["gateway", "hop 2", "Alpha", "Zebra"]);
-    }
-
-    #[test]
-    fn the_window_ladder_only_ever_widens() {
-        let mut s = AppState::new(vec![]);
-        // 30s default: sessions mostly diagnose what is happening *now*, and
-        // 30 keeps one dropped ping a yellow 3%, not a red 7% (see
-        // `cycle_window`).
-        assert_eq!(s.window_secs, 30);
-        s.cycle_window();
-        assert_eq!(s.window_secs, 60);
-        s.cycle_window();
-        assert_eq!(s.window_secs, 300);
-        s.cycle_window();
-        assert_eq!(s.window_secs, 900);
-        // Wraps back to the start rather than stepping down mid-cycle.
-        s.cycle_window();
-        assert_eq!(s.window_secs, 30);
-    }
-
-    #[test]
-    fn the_window_cannot_claim_more_history_than_is_kept() {
-        let mut s = AppState::new(vec![]);
-        // One sample a second: the whole ladder fits inside the buffer.
-        s.samples_per_sec = 1.0;
-        s.window_secs = 900;
-        assert_eq!(s.window_samples(), 900);
-        assert!(!s.window_is_capped());
-
-        // Four a second is what --ping-interval 250 gives, and 900s of that is
-        // 3600 samples — far more than a target keeps.
-        s.samples_per_sec = 4.0;
-        assert_eq!(s.window_samples(), HISTORY);
-        assert!(s.window_is_capped(), "the UI has to be able to say so");
-    }
-
-    #[test]
-    fn the_window_label_reads_in_minutes() {
-        let mut s = AppState::new(vec![]);
-        s.window_secs = 60;
-        assert_eq!(s.window_label(), "1m");
-        s.window_secs = 900;
-        assert_eq!(s.window_label(), "15m");
-        s.window_secs = 45;
-        assert_eq!(s.window_label(), "45s");
-    }
-
-    #[test]
-    fn network_identity_tracks_what_invalidates_the_path() {
-        let base = NetInfo {
-            iface: "en0".into(),
-            ipv4: vec!["192.168.1.89/23".into()],
-            gateway_ip: "192.168.1.1".into(),
-            medium: LinkMedium::WiFi,
-            ..Default::default()
-        };
-
-        // Things that mean "different network" must change the fingerprint.
-        let moved = |f: &dyn Fn(&mut NetInfo)| {
-            let mut n = base.clone();
-            f(&mut n);
-            n.identity() != base.identity()
-        };
-        assert!(moved(&|n| n.iface = "en7".into()), "interface");
-        assert!(moved(&|n| n.ipv4 = vec!["10.0.0.5/24".into()]), "subnet");
-        assert!(moved(&|n| n.gateway_ip = "10.0.0.1".into()), "gateway");
-        assert!(moved(&|n| n.tunnel_iface = "utun6".into()), "vpn came up");
-        // A tunnel that carries none of the internet traffic reconnecting
-        // (openfortivpn, issue #27) is not a move: nothing about the path
-        // changed, so no stats reset, no VPN event, no new location.
-        assert!(
-            !moved(&|n| n.bypassed_tunnels = vec![BypassedTunnel {
-                iface: "ppp0".into(),
-                vendor: "openfortivpn".into(),
-            }]),
-            "bypassed tunnel is not identity"
-        );
-        assert!(moved(&|n| n.medium = LinkMedium::Ethernet), "medium");
-
-        // Things that don't change which network we're on must not, or every
-        // DHCP-driven DNS tweak would tear down the discovered targets.
-        assert!(!moved(&|n| n.dns = vec!["9.9.9.9".into()]), "dns");
-        assert!(!moved(&|n| n.mac = "aa:bb:cc:dd:ee:ff".into()), "mac");
-        assert!(!moved(&|n| n.link_detail = "1000 Mb".into()), "link speed");
-    }
-
-    #[test]
-    fn channel_spec_parses_the_macos_shape() {
-        let n = parse_channel("161 (5GHz, 80MHz)").unwrap();
-        assert_eq!((n.channel, n.band_ghz, n.width_mhz), (161, 5, 80));
-        let n = parse_channel("6 (2GHz, 20MHz)").unwrap();
-        assert_eq!((n.channel, n.band_ghz, n.width_mhz), (6, 2, 20));
-        // Bare channel numbers still classify by band and assume 20MHz.
-        assert_eq!(parse_channel("11").unwrap().band_ghz, 2);
-        assert_eq!(parse_channel("44").unwrap().band_ghz, 5);
-        assert!(parse_channel("").is_none());
-    }
-
-    #[test]
-    fn overlap_follows_spectrum_not_channel_numbers() {
-        let n = |channel, band_ghz, width_mhz| Neighbour {
-            channel,
-            band_ghz,
-            width_mhz,
-        };
-        // 2.4GHz channels sit 5MHz apart while occupying 20MHz, so neighbouring
-        // numbers bleed into each other...
-        assert!(n(1, 2, 20).overlaps(&n(3, 2, 20)));
-        assert!(n(1, 2, 20).overlaps(&n(4, 2, 20)));
-        // ...but 1 / 6 / 11 are 25MHz apart, which is exactly why that trio is
-        // the canonical non-overlapping set.
-        assert!(!n(1, 2, 20).overlaps(&n(6, 2, 20)));
-        assert!(!n(6, 2, 20).overlaps(&n(11, 2, 20)));
-        // An 80MHz channel swallows its 20MHz neighbours.
-        assert!(n(157, 5, 80).overlaps(&n(161, 5, 20)));
-        assert!(!n(36, 5, 20).overlaps(&n(149, 5, 20)));
-        // Same channel number in different bands is not the same spectrum.
-        assert!(!n(6, 2, 20).overlaps(&n(6, 5, 20)));
-    }
-
-    #[test]
-    fn congestion_separates_co_channel_from_overlap() {
-        let w = WifiInfo {
-            channel: "6 (2GHz, 20MHz)".into(),
-            neighbours: vec![
-                Neighbour {
-                    channel: 6,
-                    band_ghz: 2,
-                    width_mhz: 20,
-                }, // co-channel
-                Neighbour {
-                    channel: 8,
-                    band_ghz: 2,
-                    width_mhz: 20,
-                }, // overlapping
-                Neighbour {
-                    channel: 11,
-                    band_ghz: 2,
-                    width_mhz: 20,
-                }, // clear
-                Neighbour {
-                    channel: 44,
-                    band_ghz: 5,
-                    width_mhz: 80,
-                }, // other band
-            ],
-            ..Default::default()
-        };
-        let c = w.congestion().unwrap();
-        assert_eq!(c.co_channel, 1);
-        assert_eq!(c.overlapping, 1);
-        assert_eq!(c.total, 4);
-
-        // Without a known channel there is nothing to be congested relative to.
-        assert!(WifiInfo::default().congestion().is_none());
-    }
-
-    #[test]
-    fn recent_loss_reacts_faster_than_the_display_window() {
-        let mut t = TargetStat::new("t".into(), IpAddr::V4(Ipv4Addr::LOCALHOST));
-        for _ in 0..80 {
-            t.record_reply(10.0);
-        }
-        for _ in 0..20 {
-            t.record_loss();
-        }
-        // The display window dilutes the outage; detection must not.
-        assert_eq!(t.recent_loss_pct(WINDOW), 20.0);
-        assert_eq!(t.recent_loss_pct(20), 100.0);
-        assert_eq!(t.recent_loss_pct(0), 0.0, "empty ask, no division by zero");
-    }
-
-    #[test]
-    fn the_timeline_is_capped_but_the_total_keeps_counting() {
-        let mut s = AppState::new(vec![]);
-        for i in 0..(EVENTS_CAP + 10) {
-            s.push_event(
-                crate::verdict::Severity::Info,
-                EventCategory::Network,
-                format!("event {i}"),
-            );
-        }
-        assert_eq!(s.events.len(), EVENTS_CAP);
-        assert_eq!(s.events_total, (EVENTS_CAP + 10) as u64);
-        // Oldest evicted, newest kept.
-        assert_eq!(s.events.front().unwrap().message, "event 10");
-        assert_eq!(
-            s.events.back().unwrap().message,
-            format!("event {}", EVENTS_CAP + 9)
-        );
-    }
-
-    #[test]
-    fn notice_event_is_both_transient_and_durable() {
-        let mut s = AppState::new(vec![]);
-        s.notice_event(
-            crate::verdict::Severity::Info,
-            EventCategory::Network,
-            "network changed → en7".into(),
-        );
-        assert_eq!(s.notice.as_deref(), Some("network changed → en7"));
-        assert_eq!(s.events.len(), 1);
-        // The notice dies with the next key press; the event survives it.
-        s.notice = None;
-        assert_eq!(s.events.back().unwrap().message, "network changed → en7");
-    }
-
-    /// During a total outage the display window holds no successes at all:
-    /// `stats_stale` says so, and `stats` has nothing to report for it.
-    #[test]
-    fn stats_go_stale_when_no_probe_in_the_window_answers() {
-        let mut t = TargetStat::new("t".into(), IpAddr::V4(Ipv4Addr::LOCALHOST));
-        assert!(!t.stats_stale(30), "no data yet is not staleness");
-        for _ in 0..30 {
-            t.record_reply(10.0);
-        }
-        assert!(!t.stats_stale(30));
-        for _ in 0..30 {
-            t.record_loss();
-        }
-        // The internet went away: the whole display window is losses. The
-        // stats are windowed by probes, so there is nothing underneath the
-        // dashes either — the old replies sit outside the window it claims.
-        assert!(t.stats_stale(30));
-        assert!(t.stats(30).mean.is_none(), "nothing frozen underneath");
-        assert_eq!(t.stats(60).mean, Some(10.0), "a wider window reaches them");
-        // A wider window still reaching the old replies is not stale: the
-        // figures it shows genuinely sit inside the period it claims.
-        assert!(!t.stats_stale(60));
-        // One reply and the readings are current again.
-        t.record_reply(12.0);
-        assert!(!t.stats_stale(30));
-        // A stats reset clears the outcome window: back to "no data yet".
-        t.reset();
-        assert!(!t.stats_stale(30));
-    }
-
-    #[test]
-    fn loss_pct_counts_window() {
-        let mut t = TargetStat::new("t".into(), IpAddr::V4(Ipv4Addr::LOCALHOST));
-        t.record_reply(10.0);
-        t.record_loss();
-        t.record_reply(12.0);
-        t.record_loss();
-        assert_eq!(t.recent_loss_pct(WINDOW), 50.0);
-    }
-}
-
 /// Which panel currently has focus (for future keyboard interactions).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -4047,5 +3287,765 @@ impl AppState {
             if desc { o.reverse() } else { o }
         });
         order
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    /// A resolver is judged by its last few outcomes before the minute-long
+    /// window: three timeouts in a row is down, three answers in a row is
+    /// back — in both cases without waiting for the window to turn over.
+    #[test]
+    fn a_resolver_is_judged_down_and_back_by_streak() {
+        let mut p = DnsProbe::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 4)));
+        for _ in 0..DNS_RECENT {
+            p.record(Some(5.0));
+        }
+        p.record(None);
+        p.record(None);
+        assert!(!p.failing(50.0), "two timeouts are not yet an outage");
+        p.record(None);
+        assert!(p.failing(50.0), "three in a row is, at 25% of the window");
+        // Stopped for a while: the window is mostly failures now.
+        for _ in 0..DNS_RECENT {
+            p.record(None);
+        }
+        p.record(Some(5.0));
+        p.record(Some(5.0));
+        assert!(p.failing(50.0), "two answers do not clear a full window");
+        p.record(Some(5.0));
+        assert!(!p.failing(50.0), "three answers in a row: it is back");
+        // No streak to go on: the window share decides.
+        let mut q = DnsProbe::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 4)));
+        for ok in [false, true, false, true, false, true] {
+            q.record(ok.then_some(5.0));
+        }
+        assert!(
+            q.failing(50.0),
+            "50% of the window with no streak either way"
+        );
+    }
+
+    /// [W] in the Network panel asks about the resolver under the cursor —
+    /// and nothing when the history pane holds the cursor instead.
+    #[test]
+    fn whois_in_the_network_panel_targets_the_selected_resolver() {
+        let mut s = AppState::new(vec![]);
+        s.focus = Panel::NetInfo;
+        s.netinfo.dns = vec!["192.168.1.4".into(), "172.64.36.1".into()];
+        s.net_sel = 1;
+        assert_eq!(
+            s.selected_addr(),
+            Some(IpAddr::V4(Ipv4Addr::new(172, 64, 36, 1)))
+        );
+        s.sub_pane = SubPane::Secondary;
+        assert_eq!(s.selected_addr(), None);
+        s.sub_pane = SubPane::Primary;
+        s.netinfo.dns.clear();
+        assert_eq!(s.selected_addr(), None, "no resolvers, nothing to ask");
+    }
+
+    /// The Network panel's cursor walks every address the panel shows —
+    /// interface, gateway, resolvers — in visual order, and duplicates stay
+    /// distinct stops (a gateway that is also the resolver is both).
+    #[test]
+    fn network_panel_cursor_walks_every_address() {
+        let mut s = AppState::new(vec![]);
+        s.focus = Panel::NetInfo;
+        s.netinfo.ipv4 = vec!["10.0.0.5/24".into()];
+        s.netinfo.gateway_ip = "10.0.0.1".into();
+        s.netinfo.dns = vec!["10.0.0.1".into()];
+        assert_eq!(s.netinfo_addrs().len(), 3);
+        s.net_sel = 0;
+        assert_eq!(
+            s.selected_addr(),
+            Some(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5))),
+            "the /24 suffix is display, not part of the address"
+        );
+        s.net_sel = 1;
+        assert_eq!(
+            s.selected_addr(),
+            Some(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)))
+        );
+    }
+
+    #[test]
+    fn pinned_talkers_hold_the_top_whatever_the_sort_says() {
+        let proc = |name: &str, total: u64| ProcBandwidth {
+            name: name.into(),
+            total_bytes: total,
+            ..Default::default()
+        };
+        let mut s = AppState::new(vec![]);
+        s.processes = vec![proc("small", 10), proc("mid", 50), proc("big", 99)];
+        // Sort by total, descending: big, mid, small.
+        s.bw_sort = Some((2, true));
+        assert_eq!(s.process_order(), vec![2, 1, 0]);
+        // Pinning floats "small" over the sort; the rest keep their order.
+        s.pinned_procs.push("small".into());
+        assert_eq!(s.process_order(), vec![0, 2, 1]);
+        // Unpinning restores the plain sort.
+        s.pinned_procs.clear();
+        assert_eq!(s.process_order(), vec![2, 1, 0]);
+    }
+
+    /// The '/' filter narrows the process table by name or pid, and the
+    /// zoom's split now↓/now↑ sort keys (7/8) rank by one direction of the
+    /// live rate — while the bundle's CSV order stays complete regardless.
+    #[test]
+    fn talkers_filter_and_split_now_sort_keys() {
+        let proc = |name: &str, pid: u32, d: f64, u: f64| ProcBandwidth {
+            name: name.into(),
+            pid,
+            down_bps: d,
+            up_bps: u,
+            ..Default::default()
+        };
+        let mut s = AppState::new(vec![]);
+        s.processes = vec![
+            proc("firefox", 100, 50.0, 900.0),
+            proc("rsync", 250, 800.0, 10.0),
+            proc("Spotify", 300, 400.0, 400.0),
+        ];
+        // Case-insensitive on the name; pids match on their digits.
+        s.bw_filter = "SPOT".into();
+        assert_eq!(s.process_order(), vec![2]);
+        s.bw_filter = "25".into();
+        assert_eq!(s.process_order(), vec![1]);
+        s.bw_filter = "   ".into();
+        assert_eq!(s.process_order().len(), 3, "whitespace is no filter");
+
+        s.bw_filter.clear();
+        s.bw_sort = Some((7, true));
+        assert_eq!(s.process_order(), vec![1, 2, 0], "now↓ ranks by download");
+        s.bw_sort = Some((8, true));
+        assert_eq!(s.process_order(), vec![0, 2, 1], "now↑ ranks by upload");
+
+        // The support bundle lists every process whatever the screen shows.
+        s.bw_filter = "firefox".into();
+        assert_eq!(s.process_order(), vec![0]);
+        assert_eq!(s.process_order_all().len(), 3);
+    }
+
+    /// The same filter reaches the remotes table through address, port, and
+    /// the owning process.
+    #[test]
+    fn remote_filter_matches_address_port_and_process() {
+        let remote = |a: &str, port: u16, process: &str| RemoteBandwidth {
+            addr: a.parse().unwrap(),
+            port,
+            ports: 1,
+            process: process.into(),
+            down_bytes: 0,
+            up_bytes: 0,
+            total_bytes: 0,
+            share: 0.0,
+            down_bps: 0.0,
+            up_bps: 0.0,
+            down_hist: Vec::new(),
+            up_hist: Vec::new(),
+        };
+        let mut s = AppState::new(vec![]);
+        s.bw_view = BwView::Remotes;
+        s.remotes = vec![
+            remote("151.101.193.111", 443, "firefox"),
+            remote("2606:4700:4700::1111", 53, "mDNSResponder"),
+        ];
+        s.bw_filter = "151.101".into();
+        assert_eq!(s.remote_order(), vec![0]);
+        s.bw_filter = "443".into();
+        assert_eq!(s.remote_order(), vec![0]);
+        s.bw_filter = "mdns".into();
+        assert_eq!(s.remote_order(), vec![1]);
+        s.bw_filter = "no-such".into();
+        assert!(s.remote_order().is_empty());
+        assert_eq!(s.remote_order_all().len(), 2, "the bundle stays complete");
+    }
+
+    /// The stacked graph sums exactly the rows the filter keeps, lined up by
+    /// their newest sample, and stretches the talkers' tick over the graph's
+    /// columns.
+    #[test]
+    fn filtered_bw_hist_sums_only_the_shown_rows() {
+        let proc = |name: &str, bps: f64, hist: &[u64]| ProcBandwidth {
+            name: name.into(),
+            down_bps: bps,
+            up_bps: bps / 2.0,
+            down_hist: hist.to_vec(),
+            up_hist: hist.iter().map(|v| v / 2).collect(),
+            ..Default::default()
+        };
+        let mut s = AppState::new(vec![]);
+        // One column per tick, both clocks in step, so the sums read off.
+        s.tp_interval_ms = 2000;
+        let now = std::time::Instant::now();
+        s.throughput.sampled_at = Some(now);
+        s.procs_sampled_at = Some(now);
+        s.processes = vec![
+            proc("firefox", 100.0, &[10, 20, 30]),
+            proc("firefox-helper", 50.0, &[5]),
+            proc("rsync", 1000.0, &[700, 700, 700]),
+        ];
+        assert!(s.filtered_bw_hist(10).is_none(), "no filter, no overlay");
+        s.bw_filter = "fire".into();
+        let fb = s.filtered_bw_hist(3).unwrap();
+        assert_eq!(fb.down, vec![10, 20, 35], "newest samples line up");
+        assert_eq!(fb.up, vec![5, 10, 17]);
+        assert!((fb.down_now - 150.0).abs() < 1e-9);
+        assert!((fb.up_now - 75.0).abs() < 1e-9);
+        // A pinned row that does not match is not on screen, so not summed.
+        s.pinned_procs.push("rsync".into());
+        assert_eq!(s.filtered_bw_hist(3).unwrap().down, vec![10, 20, 35]);
+        // Nothing matches: zeros, not None — the dim total still shows.
+        s.bw_filter = "zzz".into();
+        let fb = s.filtered_bw_hist(3).unwrap();
+        assert!(fb.down == vec![0, 0, 0] && fb.down_now == 0.0);
+        // At the default 1 s graph cadence each 2 s tick spans two columns.
+        s.tp_interval_ms = 1000;
+        s.bw_filter = "helper".into();
+        assert_eq!(s.filtered_bw_hist(4).unwrap().down, vec![0, 0, 5, 5]);
+        // The remotes table has its own rows and its own filter.
+        s.bw_view = BwView::Remotes;
+        s.bw_filter = "151".into();
+        s.remotes = vec![RemoteBandwidth {
+            addr: "151.101.193.111".parse().unwrap(),
+            port: 443,
+            ports: 1,
+            process: "curl".into(),
+            down_bytes: 0,
+            up_bytes: 0,
+            total_bytes: 0,
+            share: 0.0,
+            down_bps: 7.0,
+            up_bps: 0.0,
+            down_hist: vec![3, 4],
+            up_hist: vec![0, 0],
+        }];
+        let fb = s.filtered_bw_hist(4).unwrap();
+        assert_eq!(fb.down, vec![3, 3, 4, 4]);
+        assert!((fb.down_now - 7.0).abs() < 1e-9);
+    }
+
+    /// The talkers tick lands every two seconds while the graph gains a
+    /// column every second. Placing ticks by time keeps each one on the same
+    /// columns as the graph advances: a second after the tick, the newest
+    /// column carries the tick still running, and nothing slips.
+    #[test]
+    fn ticks_are_placed_on_columns_by_time_not_count() {
+        // In step: each tick covers two columns.
+        assert_eq!(
+            place_on_columns(&[1, 2, 3], 6, 0, 1000, 2000),
+            vec![1, 1, 2, 2, 3, 3]
+        );
+        // One second later the graph has a new column; the ticks stay put
+        // and the running tick extends into it.
+        assert_eq!(
+            place_on_columns(&[1, 2, 3], 6, 1000, 1000, 2000),
+            vec![1, 2, 2, 3, 3, 3]
+        );
+        // The talkers published a little after the graph's newest sample:
+        // their tick still covers that column's midpoint, so nothing moves…
+        assert_eq!(
+            place_on_columns(&[1, 2, 3], 6, -300, 1000, 2000),
+            vec![1, 1, 2, 2, 3, 3]
+        );
+        // …until it is more than half a column ahead, when the newest tick
+        // has only one column of graph under it yet.
+        assert_eq!(
+            place_on_columns(&[1, 2, 3], 6, -700, 1000, 2000),
+            vec![0, 1, 1, 2, 2, 3]
+        );
+        // Equal clocks: one column per tick; too few ticks pad with zeros.
+        assert_eq!(place_on_columns(&[1, 2, 3], 2, 0, 2000, 2000), vec![2, 3]);
+        assert_eq!(
+            place_on_columns(&[1, 2], 5, 0, 2000, 2000),
+            vec![0, 0, 0, 1, 2]
+        );
+        assert_eq!(place_on_columns(&[], 3, 0, 1000, 2000), vec![0, 0, 0]);
+        // A faster graph: 500 ms columns, four per tick.
+        assert_eq!(place_on_columns(&[7], 5, 0, 500, 2000), vec![0, 7, 7, 7, 7]);
+        assert_eq!(
+            sum_tail_aligned([&[1u64, 2, 3][..], &[10][..]].into_iter()),
+            vec![1, 2, 13]
+        );
+        assert_eq!(sum_tail_aligned(std::iter::empty()), Vec::<u64>::new());
+    }
+
+    /// A newer version found at startup opens the update notice, but only
+    /// once nothing else is on screen; found later, it is a timeline entry
+    /// only. The same version is never announced twice.
+    #[test]
+    fn a_newer_version_at_startup_raises_the_notice_once_the_screen_is_free() {
+        let mut s = AppState::new(vec![]);
+        s.overlay = Overlay::Explainer;
+        s.announce_update("9.9.9".into(), true);
+        assert_eq!(s.update_available.as_deref(), Some("9.9.9"));
+        assert_eq!(s.events.len(), 1);
+        assert!(s.events[0].message.contains("v9.9.9 is available"));
+        s.surface_pending_update();
+        assert_eq!(
+            s.overlay,
+            Overlay::Explainer,
+            "the welcome keeps the screen"
+        );
+        s.overlay = Overlay::None;
+        s.surface_pending_update();
+        assert_eq!(s.overlay, Overlay::Update);
+        assert!(!s.update_pending);
+        // Announced again (another refresh): nothing new.
+        s.overlay = Overlay::None;
+        s.announce_update("9.9.9".into(), true);
+        assert_eq!(s.events.len(), 1);
+        s.surface_pending_update();
+        assert_eq!(s.overlay, Overlay::None);
+        // Found mid-session: timeline only.
+        s.announce_update("9.9.10".into(), false);
+        assert_eq!(s.events.len(), 2);
+        s.surface_pending_update();
+        assert_eq!(s.overlay, Overlay::None);
+    }
+
+    /// '/' on one table must not narrow the other: each table keeps its own
+    /// filter, parked and swapped alongside its sort when 'n' switches.
+    #[test]
+    fn each_talkers_table_keeps_its_own_filter() {
+        let proc = |name: &str| ProcBandwidth {
+            name: name.into(),
+            ..Default::default()
+        };
+        let mut s = AppState::new(vec![]);
+        s.processes = vec![proc("firefox"), proc("rsync")];
+        s.remotes = vec![RemoteBandwidth {
+            addr: "151.101.193.111".parse().unwrap(),
+            port: 443,
+            ports: 1,
+            process: "curl".into(),
+            down_bytes: 0,
+            up_bytes: 0,
+            total_bytes: 0,
+            share: 0.0,
+            down_bps: 0.0,
+            up_bps: 0.0,
+            down_hist: Vec::new(),
+            up_hist: Vec::new(),
+        }];
+        // Typed while the processes table is shown…
+        s.bw_filter = "fire".into();
+        assert_eq!(s.process_order(), vec![0]);
+        assert_eq!(s.remote_order(), vec![0], "remotes keep every row");
+        // …and parked by the swap 'n' performs: the remotes table arrives
+        // unfiltered while the processes filter waits, still applied.
+        std::mem::swap(&mut s.bw_filter, &mut s.bw_filter_other);
+        s.bw_view = BwView::Remotes;
+        assert_eq!(s.remote_order(), vec![0]);
+        assert_eq!(s.process_order(), vec![0], "parked filter still narrows");
+        assert!(s.bw_filter.is_empty(), "the shown table starts unfiltered");
+    }
+
+    #[test]
+    fn the_current_location_is_pinned_to_the_top_of_the_list() {
+        let named = |label: &str| crate::baseline::Baseline {
+            label: label.into(),
+            samples: 9,
+            ..Default::default()
+        };
+        let mut s = AppState::new(vec![]);
+        s.locations = Some(vec![
+            ("home".into(), named("Home")),
+            ("cafe".into(), named("Cafe")),
+        ]);
+        // On the cafe network: its entry moves up, carrying the live baseline
+        // (fresher than the disk copy loaded when the overlay opened).
+        s.baseline_key = Some("cafe".into());
+        let mut live = named("Cafe");
+        live.samples = 12;
+        s.baseline = Some(live);
+        let v = s.locations_view().unwrap();
+        assert_eq!(v[0].0, "cafe");
+        assert_eq!(v[0].1.samples, 12, "the live baseline, not the disk copy");
+        assert_eq!(v[1].0, "home");
+    }
+
+    /// Deleting a location from the overlay: a stored one is simply gone;
+    /// the network we are *on* comes straight back blank, because the list
+    /// merges the live baseline in whenever disk has no entry for it.
+    #[test]
+    fn deleting_the_current_location_leaves_a_blank_entry_others_vanish() {
+        let learned = |label: &str| crate::baseline::Baseline {
+            label: label.into(),
+            medium: "Wi-Fi (wireless)".into(),
+            samples: 40,
+            gateway_ms: Some(4.0),
+            ..Default::default()
+        };
+        let mut s = AppState::new(vec![]);
+        s.baseline_key = Some("home".into());
+        s.baseline = Some(learned("Home"));
+        s.locations = Some(vec![
+            ("home".into(), learned("Home")),
+            ("cafe".into(), learned("Cafe")),
+        ]);
+
+        // A stored, non-current location: removed, nothing replaces it.
+        s.locations.as_mut().unwrap().retain(|(k, _)| k != "cafe");
+        let v = s.locations_view().unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].0, "home");
+
+        // The current one: the same reset the key handler performs.
+        s.locations.as_mut().unwrap().retain(|(k, _)| k != "home");
+        s.baseline = s.baseline.take().map(|old| crate::baseline::Baseline {
+            label: old.label,
+            medium: old.medium,
+            ..Default::default()
+        });
+        let v = s.locations_view().unwrap();
+        assert_eq!(v.len(), 1, "the live network is merged back in");
+        let (key, b) = &v[0];
+        assert_eq!(key, "home");
+        assert_eq!(b.label, "Home");
+        assert_eq!(b.medium, "Wi-Fi (wireless)");
+        assert_eq!(b.samples, 0, "learned data is gone");
+        assert_eq!(b.gateway_ms, None);
+    }
+
+    fn target_with(samples: &[f64]) -> TargetStat {
+        let mut t = TargetStat::new("t".into(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+        for &s in samples {
+            t.record_reply(s);
+        }
+        t
+    }
+
+    #[test]
+    fn stats_distribution() {
+        // 1..=100 ms
+        let samples: Vec<f64> = (1..=100).map(|x| x as f64).collect();
+        let t = target_with(&samples);
+        let st = t.stats(100);
+        assert_eq!(st.min, Some(1.0));
+        assert_eq!(st.max, Some(100.0));
+        assert_eq!(st.mean, Some(50.5));
+        // p95 index = round(99 * 0.95) = 94 -> value 95
+        assert_eq!(st.p95, Some(95.0));
+        assert!((st.stddev - 28.866).abs() < 0.01);
+    }
+
+    /// Losses right after a reset are the switchover (routes settling, a VPN
+    /// handshaking, stale probes timing out), not the new path: they are
+    /// dropped, so the loss column starts at 0% instead of reading 30% and
+    /// trickling down as the window refills. The first reply ends the grace.
+    #[test]
+    fn losses_right_after_a_reset_are_the_switchover_not_the_path() {
+        let mut t = TargetStat::new("a".into(), IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)));
+        for _ in 0..10 {
+            t.record_reply(10.0);
+        }
+        t.reset();
+        for _ in 0..5 {
+            t.record_loss(); // in-flight probes from the old network
+        }
+        assert_eq!(
+            t.recent_loss_pct(WINDOW),
+            0.0,
+            "switchover losses are not the path's"
+        );
+        assert_eq!(t.sent, 0, "not even counted as sent");
+        t.record_reply(12.0); // the new path works — the grace is over
+        t.record_loss();
+        assert_eq!(
+            t.recent_loss_pct(WINDOW),
+            50.0,
+            "losses after first proof are real"
+        );
+    }
+
+    #[test]
+    fn stats_respects_window() {
+        let samples: Vec<f64> = (1..=100).map(|x| x as f64).collect();
+        let t = target_with(&samples);
+        // Only the most recent 10 samples (91..=100).
+        let st = t.stats(10);
+        assert_eq!(st.min, Some(91.0));
+        assert_eq!(st.max, Some(100.0));
+    }
+
+    #[test]
+    fn bufferbloat_is_mean_over_idle_floor() {
+        // Idle floor 10ms, then a burst of 110ms spikes.
+        let mut samples = vec![10.0; 5];
+        samples.extend(vec![110.0; 5]);
+        let t = target_with(&samples);
+        // min_ever = 10; mean over window = 60 => bloat = 50.
+        assert_eq!(t.bufferbloat_ms(10), Some(50.0));
+    }
+
+    #[test]
+    fn name_sort_groups_discovered_first() {
+        let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let mut s = AppState::new(vec![
+            TargetStat::new("Zebra".into(), ip),
+            TargetStat::new("Alpha".into(), ip),
+        ]);
+        let mut gw = TargetStat::new("gateway".into(), ip);
+        gw.discovered = true;
+        let mut h2 = TargetStat::new("hop 2".into(), ip);
+        h2.discovered = true;
+        s.targets.push(gw);
+        s.targets.push(h2);
+
+        s.q_sort = Some((0, false)); // sort by name
+        let order = s.quality_order();
+        let labels: Vec<&str> = order.iter().map(|&i| s.targets[i].label.as_str()).collect();
+        // Discovered grouped first (gateway before hop, by id), then alphabetical.
+        assert_eq!(labels, vec!["gateway", "hop 2", "Alpha", "Zebra"]);
+    }
+
+    #[test]
+    fn the_window_ladder_only_ever_widens() {
+        let mut s = AppState::new(vec![]);
+        // 30s default: sessions mostly diagnose what is happening *now*, and
+        // 30 keeps one dropped ping a yellow 3%, not a red 7% (see
+        // `cycle_window`).
+        assert_eq!(s.window_secs, 30);
+        s.cycle_window();
+        assert_eq!(s.window_secs, 60);
+        s.cycle_window();
+        assert_eq!(s.window_secs, 300);
+        s.cycle_window();
+        assert_eq!(s.window_secs, 900);
+        // Wraps back to the start rather than stepping down mid-cycle.
+        s.cycle_window();
+        assert_eq!(s.window_secs, 30);
+    }
+
+    #[test]
+    fn the_window_cannot_claim_more_history_than_is_kept() {
+        let mut s = AppState::new(vec![]);
+        // One sample a second: the whole ladder fits inside the buffer.
+        s.samples_per_sec = 1.0;
+        s.window_secs = 900;
+        assert_eq!(s.window_samples(), 900);
+        assert!(!s.window_is_capped());
+
+        // Four a second is what --ping-interval 250 gives, and 900s of that is
+        // 3600 samples — far more than a target keeps.
+        s.samples_per_sec = 4.0;
+        assert_eq!(s.window_samples(), HISTORY);
+        assert!(s.window_is_capped(), "the UI has to be able to say so");
+    }
+
+    #[test]
+    fn the_window_label_reads_in_minutes() {
+        let mut s = AppState::new(vec![]);
+        s.window_secs = 60;
+        assert_eq!(s.window_label(), "1m");
+        s.window_secs = 900;
+        assert_eq!(s.window_label(), "15m");
+        s.window_secs = 45;
+        assert_eq!(s.window_label(), "45s");
+    }
+
+    #[test]
+    fn network_identity_tracks_what_invalidates_the_path() {
+        let base = NetInfo {
+            iface: "en0".into(),
+            ipv4: vec!["192.168.1.89/23".into()],
+            gateway_ip: "192.168.1.1".into(),
+            medium: LinkMedium::WiFi,
+            ..Default::default()
+        };
+
+        // Things that mean "different network" must change the fingerprint.
+        let moved = |f: &dyn Fn(&mut NetInfo)| {
+            let mut n = base.clone();
+            f(&mut n);
+            n.identity() != base.identity()
+        };
+        assert!(moved(&|n| n.iface = "en7".into()), "interface");
+        assert!(moved(&|n| n.ipv4 = vec!["10.0.0.5/24".into()]), "subnet");
+        assert!(moved(&|n| n.gateway_ip = "10.0.0.1".into()), "gateway");
+        assert!(moved(&|n| n.tunnel_iface = "utun6".into()), "vpn came up");
+        // A tunnel that carries none of the internet traffic reconnecting
+        // (openfortivpn, issue #27) is not a move: nothing about the path
+        // changed, so no stats reset, no VPN event, no new location.
+        assert!(
+            !moved(&|n| n.bypassed_tunnels = vec![BypassedTunnel {
+                iface: "ppp0".into(),
+                vendor: "openfortivpn".into(),
+            }]),
+            "bypassed tunnel is not identity"
+        );
+        assert!(moved(&|n| n.medium = LinkMedium::Ethernet), "medium");
+
+        // Things that don't change which network we're on must not, or every
+        // DHCP-driven DNS tweak would tear down the discovered targets.
+        assert!(!moved(&|n| n.dns = vec!["9.9.9.9".into()]), "dns");
+        assert!(!moved(&|n| n.mac = "aa:bb:cc:dd:ee:ff".into()), "mac");
+        assert!(!moved(&|n| n.link_detail = "1000 Mb".into()), "link speed");
+    }
+
+    #[test]
+    fn channel_spec_parses_the_macos_shape() {
+        let n = parse_channel("161 (5GHz, 80MHz)").unwrap();
+        assert_eq!((n.channel, n.band_ghz, n.width_mhz), (161, 5, 80));
+        let n = parse_channel("6 (2GHz, 20MHz)").unwrap();
+        assert_eq!((n.channel, n.band_ghz, n.width_mhz), (6, 2, 20));
+        // Bare channel numbers still classify by band and assume 20MHz.
+        assert_eq!(parse_channel("11").unwrap().band_ghz, 2);
+        assert_eq!(parse_channel("44").unwrap().band_ghz, 5);
+        assert!(parse_channel("").is_none());
+    }
+
+    #[test]
+    fn overlap_follows_spectrum_not_channel_numbers() {
+        let n = |channel, band_ghz, width_mhz| Neighbour {
+            channel,
+            band_ghz,
+            width_mhz,
+        };
+        // 2.4GHz channels sit 5MHz apart while occupying 20MHz, so neighbouring
+        // numbers bleed into each other...
+        assert!(n(1, 2, 20).overlaps(&n(3, 2, 20)));
+        assert!(n(1, 2, 20).overlaps(&n(4, 2, 20)));
+        // ...but 1 / 6 / 11 are 25MHz apart, which is exactly why that trio is
+        // the canonical non-overlapping set.
+        assert!(!n(1, 2, 20).overlaps(&n(6, 2, 20)));
+        assert!(!n(6, 2, 20).overlaps(&n(11, 2, 20)));
+        // An 80MHz channel swallows its 20MHz neighbours.
+        assert!(n(157, 5, 80).overlaps(&n(161, 5, 20)));
+        assert!(!n(36, 5, 20).overlaps(&n(149, 5, 20)));
+        // Same channel number in different bands is not the same spectrum.
+        assert!(!n(6, 2, 20).overlaps(&n(6, 5, 20)));
+    }
+
+    #[test]
+    fn congestion_separates_co_channel_from_overlap() {
+        let w = WifiInfo {
+            channel: "6 (2GHz, 20MHz)".into(),
+            neighbours: vec![
+                Neighbour {
+                    channel: 6,
+                    band_ghz: 2,
+                    width_mhz: 20,
+                }, // co-channel
+                Neighbour {
+                    channel: 8,
+                    band_ghz: 2,
+                    width_mhz: 20,
+                }, // overlapping
+                Neighbour {
+                    channel: 11,
+                    band_ghz: 2,
+                    width_mhz: 20,
+                }, // clear
+                Neighbour {
+                    channel: 44,
+                    band_ghz: 5,
+                    width_mhz: 80,
+                }, // other band
+            ],
+            ..Default::default()
+        };
+        let c = w.congestion().unwrap();
+        assert_eq!(c.co_channel, 1);
+        assert_eq!(c.overlapping, 1);
+        assert_eq!(c.total, 4);
+
+        // Without a known channel there is nothing to be congested relative to.
+        assert!(WifiInfo::default().congestion().is_none());
+    }
+
+    #[test]
+    fn recent_loss_reacts_faster_than_the_display_window() {
+        let mut t = TargetStat::new("t".into(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+        for _ in 0..80 {
+            t.record_reply(10.0);
+        }
+        for _ in 0..20 {
+            t.record_loss();
+        }
+        // The display window dilutes the outage; detection must not.
+        assert_eq!(t.recent_loss_pct(WINDOW), 20.0);
+        assert_eq!(t.recent_loss_pct(20), 100.0);
+        assert_eq!(t.recent_loss_pct(0), 0.0, "empty ask, no division by zero");
+    }
+
+    #[test]
+    fn the_timeline_is_capped_but_the_total_keeps_counting() {
+        let mut s = AppState::new(vec![]);
+        for i in 0..(EVENTS_CAP + 10) {
+            s.push_event(
+                crate::verdict::Severity::Info,
+                EventCategory::Network,
+                format!("event {i}"),
+            );
+        }
+        assert_eq!(s.events.len(), EVENTS_CAP);
+        assert_eq!(s.events_total, (EVENTS_CAP + 10) as u64);
+        // Oldest evicted, newest kept.
+        assert_eq!(s.events.front().unwrap().message, "event 10");
+        assert_eq!(
+            s.events.back().unwrap().message,
+            format!("event {}", EVENTS_CAP + 9)
+        );
+    }
+
+    #[test]
+    fn notice_event_is_both_transient_and_durable() {
+        let mut s = AppState::new(vec![]);
+        s.notice_event(
+            crate::verdict::Severity::Info,
+            EventCategory::Network,
+            "network changed → en7".into(),
+        );
+        assert_eq!(s.notice.as_deref(), Some("network changed → en7"));
+        assert_eq!(s.events.len(), 1);
+        // The notice dies with the next key press; the event survives it.
+        s.notice = None;
+        assert_eq!(s.events.back().unwrap().message, "network changed → en7");
+    }
+
+    /// During a total outage the display window holds no successes at all:
+    /// `stats_stale` says so, and `stats` has nothing to report for it.
+    #[test]
+    fn stats_go_stale_when_no_probe_in_the_window_answers() {
+        let mut t = TargetStat::new("t".into(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+        assert!(!t.stats_stale(30), "no data yet is not staleness");
+        for _ in 0..30 {
+            t.record_reply(10.0);
+        }
+        assert!(!t.stats_stale(30));
+        for _ in 0..30 {
+            t.record_loss();
+        }
+        // The internet went away: the whole display window is losses. The
+        // stats are windowed by probes, so there is nothing underneath the
+        // dashes either — the old replies sit outside the window it claims.
+        assert!(t.stats_stale(30));
+        assert!(t.stats(30).mean.is_none(), "nothing frozen underneath");
+        assert_eq!(t.stats(60).mean, Some(10.0), "a wider window reaches them");
+        // A wider window still reaching the old replies is not stale: the
+        // figures it shows genuinely sit inside the period it claims.
+        assert!(!t.stats_stale(60));
+        // One reply and the readings are current again.
+        t.record_reply(12.0);
+        assert!(!t.stats_stale(30));
+        // A stats reset clears the outcome window: back to "no data yet".
+        t.reset();
+        assert!(!t.stats_stale(30));
+    }
+
+    #[test]
+    fn loss_pct_counts_window() {
+        let mut t = TargetStat::new("t".into(), IpAddr::V4(Ipv4Addr::LOCALHOST));
+        t.record_reply(10.0);
+        t.record_loss();
+        t.record_reply(12.0);
+        t.record_loss();
+        assert_eq!(t.recent_loss_pct(WINDOW), 50.0);
     }
 }
