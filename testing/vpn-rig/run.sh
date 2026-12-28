@@ -33,9 +33,13 @@ hr() { printf '%s\n' "----------------------------------------------------------
 
 # ---- base image: octomon from this checkout ---------------------------------
 # The context is the repository's tracked and untracked-but-not-ignored files
-# (an edit in progress is included; target/, node_modules/ and media/ are not).
+# (an edit in progress is included; target/, node_modules/ and media/ are not),
+# plus testing/vpn-rig/ca/, git-ignored, where the CA of a TLS-inspecting
+# network goes so the images can be built behind it (README, "Behind TLS
+# inspection"). The directory always exists so the Dockerfile can COPY it.
 hr; say "building octomon-rig-base from $REPO"
-if ! git -C "$REPO" ls-files -z -co --exclude-standard -x media \
+mkdir -p "$REPO/testing/vpn-rig/ca"
+if ! { git -C "$REPO" ls-files -z -co --exclude-standard -x media; printf 'testing/vpn-rig/ca\0'; } \
     | tar --null -T - -C "$REPO" -cf - \
     | docker build -q -t octomon-rig-base -f testing/vpn-rig/Dockerfile.base - >/dev/null; then
     say "base image build failed"; exit 1

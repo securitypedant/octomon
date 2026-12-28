@@ -6,6 +6,15 @@
 FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY . .
+# A network that inspects TLS (Cloudflare Gateway on a WARP-enrolled laptop,
+# a corporate proxy elsewhere) re-signs crates.io, and every installer the
+# client images fetch, with its own CA. run.sh ships whatever certificates
+# sit in testing/vpn-rig/ca/ (git-ignored, see the README there); trusting
+# them here is what lets cargo fetch the registry on such a network.
+RUN if ls testing/vpn-rig/ca/*.crt >/dev/null 2>&1; then \
+        cp testing/vpn-rig/ca/*.crt /usr/local/share/ca-certificates/ \
+        && update-ca-certificates; \
+    fi
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked \
@@ -16,6 +25,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         iproute2 iputils-ping curl jq ca-certificates procps \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /octomon /usr/local/bin/octomon
+# The same inspecting CA for the client images built on this one (their
+# installers come over HTTPS) and for octomon's own web checks, which trust
+# the system store beside the bundled roots. Empty when there is none.
+COPY --from=build /src/testing/vpn-rig/ca/ /usr/local/share/ca-certificates/rig/
+RUN update-ca-certificates
 COPY testing/vpn-rig/lib/probe.sh /usr/local/bin/rig-probe
 RUN chmod 755 /usr/local/bin/rig-probe
 CMD ["sleep", "infinity"]

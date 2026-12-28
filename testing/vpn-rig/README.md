@@ -74,6 +74,25 @@ Planned, same harness: the UDM profiles against a real router, and Mullvad
 (its `wg0-mullvad` on 10.64.x is the "private block plus running client"
 naming rule, which only WARP's 172.16.0.2 exercises here).
 
+### Behind TLS inspection
+
+A network that inspects TLS, such as a WARP-enrolled laptop whose Cloudflare
+Gateway policy decrypts traffic, re-signs crates.io and every installer the
+client images download with its own CA, and the images fail to build
+("self-signed certificate in certificate chain"). Drop that CA, as PEM
+`.crt` files, into `testing/vpn-rig/ca/` (git-ignored) and `run.sh` trusts it
+in the build stage, in the base image and so in every client. On macOS the
+Gateway CA comes out of the keychain with
+
+```
+security find-certificate -a -c "Gateway CA - Cloudflare Managed" -p \
+    > testing/vpn-rig/ca/cloudflare-gateway.crt
+```
+
+octomon's web checks inside the containers trust the system store beside
+their bundled roots, so the inspected path reads as a working path, which is
+what the host sees too.
+
 ### Secrets
 
 `secrets/` is git-ignored except for its `.gitignore`, its README and the

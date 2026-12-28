@@ -19,3 +19,6 @@
 
 # Local test captures and scratch (e.g. tmp/octomon-diner): never committed.
 /tmp/
+# The CA of a TLS-inspecting network the VPN rig is run behind (see
+# testing/vpn-rig/README.md): host-specific, never committed.
+/testing/vpn-rig/ca/
