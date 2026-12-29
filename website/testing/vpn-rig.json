@@ -1,10 +1,10 @@
 {
   "run": {
     "octomon": "0.12.2",
-    "date": "2026-11-16",
+    "date": "2026-12-29",
     "host": "Linux containers on Docker Desktop (macOS host)",
-    "commit": "5e3c525",
-    "dirty": true,
+    "commit": "9e2e8a2",
+    "dirty": false,
     "clients": [
       {
         "name": "crowded",
@@ -94,9 +94,12 @@
             "medium": "Tunnel (VPN)",
             "label_has_address": false,
             "key": "different",
-            "status": "healthy",
-            "exit_code": 0,
-            "causes": [],
+            "status": "problems",
+            "exit_code": 1,
+            "causes": [
+              "dns",
+              "vpn-caveat"
+            ],
             "checks": {
               "name": true,
               "label": true,
@@ -114,7 +117,10 @@
             "key": "different",
             "status": "healthy",
             "exit_code": 0,
-            "causes": [],
+            "causes": [
+              "clock",
+              "vpn-caveat"
+            ],
             "checks": {
               "name": true,
               "label": true,
@@ -133,7 +139,10 @@
             "key": "different",
             "status": "healthy",
             "exit_code": 0,
-            "causes": [],
+            "causes": [
+              "destination",
+              "vpn-caveat"
+            ],
             "checks": {
               "name": true,
               "label": true,
@@ -152,7 +161,9 @@
             "key": "restored",
             "status": "healthy",
             "exit_code": 0,
-            "causes": [],
+            "causes": [
+              "clock"
+            ],
             "checks": {
               "name": true,
               "label": true,
@@ -298,6 +309,7 @@
             "status": "problems",
             "exit_code": 1,
             "causes": [
+              "dns",
               "internet"
             ],
             "checks": {
@@ -427,9 +439,11 @@
             "medium": "Ethernet (wired)",
             "label_has_address": true,
             "key": "first",
-            "status": "healthy",
-            "exit_code": 0,
-            "causes": [],
+            "status": "problems",
+            "exit_code": 1,
+            "causes": [
+              "clock"
+            ],
             "checks": {
               "name": true,
               "label": true,
@@ -552,7 +566,9 @@
             "key": "restored",
             "status": "healthy",
             "exit_code": 0,
-            "causes": [],
+            "causes": [
+              "clock"
+            ],
             "checks": {
               "name": true,
               "label": true,
@@ -595,7 +611,10 @@
             "key": "same",
             "status": "healthy",
             "exit_code": 0,
-            "causes": [],
+            "causes": [
+              "clock",
+              "vpn-caveat"
+            ],
             "checks": {
               "name": true,
               "label": true,
